@@ -1,2 +1,82 @@
-# alwaysbot
-AlwaysBot - Open-source always-on AI teammates with persistent cloud computers, memory, routines and multi-agent collaboration. Alternative inspired by Grok Bot / MausBot.
+# AlwaysBot
+
+**Always-on AI teammates with persistent computers.**
+
+AlwaysBot is an open-source alternative inspired by **Grok Bot** and **MausBot / OpenMausBot**.  
+Named long-lived agents, each with its own memory, that share an always-on computer (browser, terminal, files), run routines while you’re away, and collaborate.
+
+Domain: [alwaysbot.ai](https://alwaysbot.ai)
+
+## Features (Grok Bot + MausBot parity)
+
+### Agents & Conversations
+- Named bots with their own identity, job, personality, model and instructions
+- Per-bot memory (readable, editable, deletable)
+- Multiple threads / tasks per bot with full searchable history
+- Edit, branch, rewind, pin, react, export conversations
+- Group rooms / multi-agent collaboration
+- Explicit bot-to-bot delegation
+- Queueing and steering while a bot is already working
+- Token & cost visibility per task
+
+### Computers & Tools
+- Shared or per-bot always-on cloud computer
+- Browser + terminal + filesystem
+- Isolated Docker / Podman desktops
+- Self-hosted Linux VPS (SSH / Docker)
+- Live screen preview and desktop takeover
+- Opt-in control of the user’s own computer
+- Connected apps via Composio (Gmail, Slack, Notion, Drive, Calendar, GitHub, etc.)
+- Multiple labeled accounts per service
+- Custom MCP / plugins
+
+### Identité & Communication
+- **Adresse email propre** par bot (réception + envoi)
+- Routines déclenchées par email
+- Présence Slack / autres messageries
+- Accès calendrier et outils métier
+- Vault de credentials sécurisé
+- Voice notes, dictation et call mode
+
+### Automation
+- Routines: one-time, scheduled (cron / weekdays), event-triggered
+- Webhook endpoints with secrets
+- Fresh context + durable run receipts
+- Notifications for actions that need attention
+
+### Voice & Access
+- Spoken replies (multiple voice engines)
+- Web app + PWA + mobile companion (chat, approvals, computer view)
+- Available 24/7 even when the user’s laptop is closed
+
+### Security & Control
+- Approval gates (ask / auto-accept / rules)
+- Credential vault
+- Per-bot or shared computer isolation
+- Audit of actions
+
+## Architecture (v1 target)
+
+- Based on / inspired by OpenMausBot
+- Computers: Docker desktops or GCE VMs
+- Secure access: Tailscale
+- Multi-model support (Claude, GPT, Grok, local, etc.)
+
+## Status
+
+Early development. Goal: full feature parity with Grok Bot + MausBot, self-hostable and cloud-ready.
+
+## Roadmap
+
+- [ ] Multi-bot chat + memory + threads
+- [ ] Persistent computers (Docker)
+- [ ] Routines + webhooks + email triggers
+- [ ] Core connectors (Gmail, Calendar, Slack, Notion)
+- [ ] Own email address per bot
+- [ ] Voice
+- [ ] Mobile / PWA
+- [ ] Team bots
+
+## License
+
+Apache 2.0 (recommended, same as OpenMausBot)
