@@ -7,6 +7,14 @@ Named long-lived agents, each with its own memory, that share an always-on compu
 
 Domain: [alwaysbot.ai](https://alwaysbot.ai)
 
+## Quick Start (mini-PC / Ubuntu)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/annaoptimus/alwaysbot/main/install.sh | bash
+```
+
+Then follow [docs/setup.md](docs/setup.md).
+
 ## Features (Grok Bot + MausBot parity)
 
 ### Agents & Conversations
@@ -55,12 +63,18 @@ Domain: [alwaysbot.ai](https://alwaysbot.ai)
 - Per-bot or shared computer isolation
 - Audit of actions
 
-## Architecture (v1 target)
+## Architecture
 
-- Based on / inspired by OpenMausBot
-- Computers: Docker desktops or GCE VMs
-- Secure access: Tailscale
-- Multi-model support (Claude, GPT, Grok, local, etc.)
+AlwaysBot is designed to be **modular and multi-model** :
+
+- **Core** : bot identity, memory, routines, always-on computer (Docker)
+- **Model Provider** : pluggable interface (Claude, GPT, Grok, local models, etc.)
+- **Connectors** : email, Slack, GitHub, Calendar, etc.
+- **Access** : Web, API, Tailscale (usable from anywhere)
+
+Bots keep their memory and history regardless of the underlying model.
+
+Computers: Docker desktops or VMs. Secure access via Tailscale. Fully migratable.
 
 ## Status
 
@@ -68,6 +82,7 @@ Early development. Goal: full feature parity with Grok Bot + MausBot, self-hosta
 
 ## Roadmap
 
+- [x] Basic install script + Docker skeleton
 - [ ] Multi-bot chat + memory + threads
 - [ ] Persistent computers (Docker)
 - [ ] Routines + webhooks + email triggers
