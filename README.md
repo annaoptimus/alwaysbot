@@ -27,6 +27,13 @@ Then follow [docs/setup.md](docs/setup.md).
 - Queueing and steering while a bot is already working
 - Token & cost visibility per task
 
+### Sharing & Collaboration
+- Shared bots and projects between multiple users
+- Invitation by link
+- Agent rental / service offering
+- Common memory and computer for shared bots
+- See [docs/sharing.md](docs/sharing.md)
+
 ### Computers & Tools
 - Shared or per-bot always-on cloud computer
 - Browser + terminal + filesystem
@@ -83,6 +90,7 @@ Early development. Goal: full feature parity with Grok Bot + MausBot, self-hosta
 ## Roadmap
 
 - [x] Basic install script + Docker skeleton
+- [x] Sharing & agent rental documentation
 - [ ] Multi-bot chat + memory + threads
 - [ ] Persistent computers (Docker)
 - [ ] Routines + webhooks + email triggers
@@ -90,7 +98,7 @@ Early development. Goal: full feature parity with Grok Bot + MausBot, self-hosta
 - [ ] Own email address per bot
 - [ ] Voice
 - [ ] Mobile / PWA
-- [ ] Team bots
+- [ ] Team bots / sharing implementation
 
 ## License
 
