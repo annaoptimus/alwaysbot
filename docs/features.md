@@ -1,6 +1,6 @@
 # AlwaysBot Features
 
-Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**.
+Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**, plus domain systems (finance, e-commerce, accounting, ERP).
 
 ## Comparison
 
@@ -12,6 +12,8 @@ Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**.
 | Routines (schedule + events) | ✅ | ✅ | ✅ |
 | Multi-bot groups & handoff | ✅ | ✅ | ✅ |
 | Browser + terminal + files | ✅ | ✅ | ✅ |
+| Coding agent (Claude Code style) | Partial | ✅ | ✅ |
+| Domain systems (finance, ecom, accounting, Odoo-style ERP) | ❌ | Partial | ✅ |
 | Own email address per bot | ✅ | Via connectors | ✅ |
 | Connectors (Composio etc.) | ✅ | ✅ | ✅ |
 | Voice | ✅ | ✅ | ✅ |
@@ -26,12 +28,14 @@ Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**.
 - Per-bot memory (readable / editable)
 - Multiple threads with full history
 - Group rooms and bot-to-bot delegation
+- Domain skills: coding, finance, accounting, e-commerce, dropshipping, ERP
 
 ### Computers
 - Always-on cloud computer (browser, terminal, filesystem)
 - Docker / Podman isolation
 - Live screen + takeover
 - Opt-in host control
+- Can build and run business systems (CRM, inventory, invoicing, shop)
 
 ### Communication & Identity
 - Own email address (receive + send)
