@@ -51,7 +51,7 @@ Un minuteur sur une tâche. 25 minutes de travail, 5 de pause, réglable. Il ne 
 - Les marqueurs de la liste (en cours, bloqué, terminé) reflètent l'état du projet, pas une deuxième liste
 - Assigner une carte à quelqu'un crée un signal « action requise » pour cette personne, pas seulement un non-lu
 - Quand le bot finit le travail lié à une carte, il la déplace lui-même (par exemple En cours vers Terminé)
-- Deux personnes qui déplacent la même carte en même temps : le dernier geste gagne, et le mouvement reste dans l'audit
+- Deux personnes déplacent la même carte : celui qui bouge en second est prévenu que quelqu'un l'a déjà déplacée, et vers où. Rien ne change tant qu'il n'a pas validé. S'il valide, les autres sont avertis du nouveau déplacement. S'il annule, la carte reste où elle était. Le mouvement validé reste dans l'audit
 - Le fuseau horaire de la personne s'applique aux échéances affichées
 
 ## Statut
