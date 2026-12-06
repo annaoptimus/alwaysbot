@@ -1,0 +1,136 @@
+# Vérification point par point
+
+Tout ce qui suit est **spécifié** dans les docs. Rien de cette liste n'est encore codé, sauf le squelette d'installation (Ubuntu, Docker, Tailscale).
+
+Légende : doc = fichier où c'est écrit.
+
+## 1. Cœur
+
+| Point | Doc |
+|---|---|
+| Bots nommés, permanents, mémoire propre | README, features |
+| Un environnement isolé par bot (Docker) | architecture, features |
+| Threads, historique, recherche dans l'historique | README |
+| Revenir en arrière, brancher, épingler, exporter une conversation | README |
+| Corriger le bot pendant qu'il travaille (steering) | README |
+| Routines : horaire, événement, webhook signé | README, features, capabilities |
+| Le bot travaille même si l'ordinateur de l'humain est fermé | features |
+
+## 2. Modèles
+
+| Point | Doc |
+|---|---|
+| Routing configurable : principal + fallbacks | providers, configs |
+| Selon les abonnements de chacun | providers |
+| N'importe quelle API OpenAI-compatible | providers |
+| Outils spécialisés (Higgsfield, etc.) | providers |
+| Modèles locaux (Ollama) | capabilities |
+| Cache hit, préfixe stable | memory |
+
+## 3. Partage
+
+| Point | Doc |
+|---|---|
+| Projet partagé, conversation privée, connaissance globale | sharing |
+| Rôles Owner / Manager / Collaborator | sharing |
+| Inviter et rejeter, sauf l'owner | sharing |
+| Gateways WhatsApp, Telegram, Slack | sharing |
+| Location d'agent | sharing |
+| Délégation d'approbation, temporaire, révocable | operations |
+| Messages multiples regroupés | sharing |
+| Messages écrits hors ligne, envoyés au retour, non perdus | operations |
+
+## 4. Accès
+
+| Point | Doc |
+|---|---|
+| Web, Android, iPhone | sharing, features |
+| Depuis n'importe où | architecture |
+| Tous les ordinateurs allumés, depuis n'importe lequel | operations |
+| Liste en ligne / éteint. La tâche attend si éteint | operations |
+| Un seul contrôle d'écran à la fois | operations |
+| Notifications téléphone et ordinateur : action ou suivi | capabilities |
+| Fuseau horaire de la personne pour les routines | operations |
+
+## 5. Mémoire
+
+| Point | Doc |
+|---|---|
+| Mémoire structurée, progressive | memory |
+| Graphe neuronal visualisable | memory |
+| Tout est visualisable : cache, tokens, graphe | memory |
+
+## 6. Résilience
+
+| Point | Doc |
+|---|---|
+| Diagnostic et réparation automatiques entre bots | resilience |
+| Pause et arrêt d'urgence | operations |
+| Pas de double envoi (mail, facture, commande) | operations |
+| Mise à jour du logiciel sans perdre les bots. Retour arrière si échec | operations |
+
+## 7. Machine
+
+| Point | Doc |
+|---|---|
+| Terminal, fichiers, navigateur | features |
+| Coding agent, style Claude Code | capabilities |
+| Installer des apps dans l'environnement | capabilities |
+| Sessions web gardées après redémarrage | operations |
+| Vault. Jamais en clair dans le prompt ni dans un backup | operations |
+| Disque, réseau, Tailscale, SSH, opt-in | operations |
+| SMS via un agent sur le téléphone (Sally) | operations |
+| Navigation web interactive, l'humain peut intervenir | capabilities |
+
+## 8. Communication
+
+| Point | Doc |
+|---|---|
+| Email propre par bot | features |
+| Numéro de téléphone, option payante | capabilities |
+| Voix, vidéo-conférence, caméra en direct | capabilities |
+| Brouillon ou envoi direct | operations |
+| Connecteurs : Gmail, Calendar, Drive, GitHub, Slack, Notion | features |
+| Plusieurs comptes du même service | operations |
+| Plugins MCP | README |
+| Récupérer factures, commandes, réservations | operations |
+
+## 9. Métier
+
+| Point | Doc |
+|---|---|
+| Finance, compta, e-commerce, dropshipping | domains |
+| Construire un système type Odoo | domains |
+| Mode essai avant le réel | operations |
+| Skills réutilisables | capabilities |
+| Templates, héritage, transfert avec ou sans données privées | operations |
+| Smart home | capabilities |
+| Simville | capabilities |
+| Robotique, plus tard | capabilities |
+
+## 10. Exploitation
+
+| Point | Doc |
+|---|---|
+| Avertissement et plafond de dépense. Le bot ne paie pas seul | operations |
+| Backup régulier, incrémental, chiffré, restaurable | operations |
+| Audit : invités, dépenses, approvals, envois | operations |
+| Recherche dans le projet | operations |
+| Documents du projet | operations |
+| Export et suppression des données. Compta conservée le temps légal | operations |
+| Paiement par utilisation ou par mois, pour que le projet tienne | capabilities |
+
+## Écarts
+
+Aucun point discuté n'est absent des docs après cette liste.
+
+Le README d'origine couvre en plus, et il ne faut pas les perdre au moment de coder : revenir en arrière dans une conversation, steering, plusieurs comptes par service, plugins MCP, webhooks signés.
+
+## Ordre de construction
+
+1. Bot + mémoire + un provider
+2. Terminal, fichiers, navigateur
+3. Routines, connecteurs, notifications
+4. Partage (projet, rôles, messages hors ligne)
+5. Vault, backups chiffrés, audit, plafond
+6. Le reste (vision, voix, smart home, ERP, robotique)
