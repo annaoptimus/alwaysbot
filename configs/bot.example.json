@@ -1,0 +1,18 @@
+{
+  "name": "anna",
+  "instructions": "Tu es un bot AlwaysBot. Tu réponds dans la langue de la personne.",
+  "routing": {
+    "default": {
+      "base_url": "https://api.minimax.io/v1",
+      "model": "MiniMax-M3.1-Flash",
+      "api_key_env": "MINIMAX_API_KEY"
+    },
+    "fallback": [
+      {
+        "base_url": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "api_key_env": "DEEPSEEK_API_KEY"
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+"""OpenAI-compatible chat call, with fallback."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+
+
+class ProviderError(Exception):
+    pass
+
+
+def post_chat(base_url: str, api_key: str, model: str, messages: list[dict], timeout: int = 60) -> str:
+    url = base_url.rstrip("/") + "/chat/completions"
+    body = json.dumps({"model": model, "messages": messages}).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise ProviderError("HTTP " + str(exc.code) + " from " + url + ": " + detail) from exc
+    except urllib.error.URLError as exc:
+        raise ProviderError("cannot reach " + url + ": " + str(exc.reason)) from exc
+    try:
+        return payload["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ProviderError("unexpected provider response") from exc
+
+
+def complete(targets: list[dict], messages: list[dict], post=post_chat) -> tuple[str, dict]:
+    if not targets:
+        raise ProviderError("no provider configured")
+    errors = []
+    for target in targets:
+        api_key = os.environ.get(target.get("api_key_env") or "", "") or target.get("api_key") or ""
+        if not api_key:
+            errors.append(target.get("model", "?") + ": missing API key")
+            continue
+        try:
+            text = post(target["base_url"], api_key, target["model"], messages)
+            return text, target
+        except ProviderError as exc:
+            errors.append(str(exc))
+    raise ProviderError("all providers failed: " + " | ".join(errors))

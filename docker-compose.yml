@@ -1,18 +1,18 @@
-version: "3.8"
-
 services:
-  # Core AlwaysBot (placeholder - to be replaced with actual OpenMausBot / AlwaysBot image)
   alwaysbot:
-    image: ubuntu:24.04
+    build: .
     container_name: alwaysbot-core
     restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      TZ: Europe/Brussels
+      ALWAYSBOT_HOME: /data
+      ALWAYSBOT_CONFIG: /app/configs/bot.example.json
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     volumes:
       - alwaysbot-data:/data
-      - alwaysbot-memory:/memory
-    environment:
-      - TZ=Europe/Brussels
-    # TODO: replace with real AlwaysBot image and config
 
 volumes:
   alwaysbot-data:
-  alwaysbot-memory:
