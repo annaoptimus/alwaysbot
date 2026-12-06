@@ -65,7 +65,21 @@ Légende : doc = fichier où c'est écrit.
 | Action requise distincte du simple non lu | inbox |
 | Muet, archiver, filtres, aperçu, brouillon, bot en train d'écrire | inbox |
 
-## 6. Mémoire
+## 6. Suivi de projet
+
+| Point | Doc |
+|---|---|
+| Avancement par projet : fait, en cours, reste, bloqué | projects |
+| Charge par personne et par bot, surcharge visible | projects |
+| Kanban (À faire, En cours, Terminé, colonnes ajoutables) | projects |
+| Gantt : dates, jalons, dépendances | projects |
+| Carte mentale, une branche peut devenir une tâche | projects |
+| Matrice d'Eisenhower : faire, planifier, déléguer, abandonner | projects |
+| Tableau blanc partagé, un post-it peut devenir une tâche | projects |
+| Pomodoro sur une tâche, réglable, privé | projects |
+| Une seule liste de tâches, plusieurs vues | projects |
+
+## 7. Mémoire
 
 | Point | Doc |
 |---|---|
@@ -73,7 +87,7 @@ Légende : doc = fichier où c'est écrit.
 | Graphe neuronal visualisable | memory |
 | Tout est visualisable : cache, tokens, graphe | memory |
 
-## 7. Résilience
+## 8. Résilience
 
 | Point | Doc |
 |---|---|
@@ -82,7 +96,7 @@ Légende : doc = fichier où c'est écrit.
 | Pas de double envoi (mail, facture, commande) | operations |
 | Mise à jour du logiciel sans perdre les bots. Retour arrière si échec | operations |
 
-## 8. Machine
+## 9. Machine
 
 | Point | Doc |
 |---|---|
@@ -95,7 +109,7 @@ Légende : doc = fichier où c'est écrit.
 | SMS via un agent sur le téléphone (Sally) | operations |
 | Navigation web interactive, l'humain peut intervenir | capabilities |
 
-## 9. Communication
+## 10. Communication
 
 | Point | Doc |
 |---|---|
@@ -108,7 +122,7 @@ Légende : doc = fichier où c'est écrit.
 | Plugins MCP | README |
 | Récupérer factures, commandes, réservations | operations |
 
-## 10. Métier
+## 11. Métier
 
 | Point | Doc |
 |---|---|
@@ -121,7 +135,7 @@ Légende : doc = fichier où c'est écrit.
 | Simville | capabilities |
 | Robotique, plus tard | capabilities |
 
-## 11. Exploitation
+## 12. Exploitation
 
 | Point | Doc |
 |---|---|
@@ -145,5 +159,6 @@ Le README d'origine couvre en plus, et il ne faut pas les perdre au moment de co
 2. Terminal, fichiers, navigateur
 3. Routines, connecteurs, notifications
 4. Partage (projet, rôles, messages hors ligne) et la liste (non lu, épingles)
-5. Vault, backups chiffrés, audit, plafond
-6. Le reste (vision, voix, smart home, ERP, robotique)
+5. Suivi visuel : Kanban d'abord, puis Gantt et les autres vues
+6. Vault, backups chiffrés, audit, plafond
+7. Le reste (vision, voix, smart home, ERP, robotique)
