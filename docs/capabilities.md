@@ -13,6 +13,33 @@ Les bots doivent pouvoir faire ce qu'on fait avec Claude Code (et équivalents :
 
 C'est une capacité de base (via le computer always-on + terminal + filesystem).
 
+## Connaissance métier (monde réel)
+
+Les bots doivent connaître et appliquer, pas seulement discuter :
+
+- **Coding** : architecture, bases de données, APIs, déploiement, sécurité
+- **Finance** : trésorerie, marges, pricing, cash-flow, reporting
+- **Comptabilité** : plan comptable, factures, TVA, clôtures, pièces justificatives
+- **E-commerce** : catalogue, commandes, paiements, stocks, expédition, SAV
+- **Dropshipping** : fournisseurs, marges, fulfilment, tracking, retours
+- Autres domaines métier au besoin (CRM, RH, logistique, marketing)
+
+La connaissance est mondiale (règles et pratiques locales configurables : TVA, devises, langues).
+
+## Construire des systèmes (style Odoo)
+
+Un bot doit pouvoir concevoir, coder et faire tourner des systèmes complets, pas seulement conseiller :
+
+- ERP / back-office type Odoo : CRM, ventes, achats, stocks, comptabilité, facturation, e-commerce, POS
+- Modules connectés (catalogue, commandes, paiements, expéditions, reporting)
+- Interfaces web + API
+- Données persistantes, rôles, et workflows métier
+- Déploiement dans l'environnement du bot, puis migration si besoin
+
+Un bot spécialisé (skill + instructions) peut être un expert finance, un expert e-commerce, ou un builder de système. Plusieurs bots peuvent se répartir les modules d'un même projet.
+
+Voir aussi `docs/domains.md`.
+
 ## Smart Home (style Home Assistant)
 
 - Contrôle d'appareils connectés
@@ -71,6 +98,7 @@ C'est une capacité de base (via le computer always-on + terminal + filesystem).
 ## Skills
 
 - Système de skills réutilisables (calqué sur MausBot / Hermes)
+- Skills métier : finance, comptabilité, e-commerce, dropshipping, ERP
 
 ## Coût & Viabilité financière
 
@@ -103,6 +131,7 @@ C'est une capacité de base (via le computer always-on + terminal + filesystem).
 - Projets orchestrés
 - Vidéo-conférence avec vision en direct
 - Coding agent (style Claude Code)
+- Construire et opérer un back-office type Odoo (finance, stocks, e-commerce, compta)
 
 ## Statut
 
