@@ -1,72 +1,68 @@
 # Provider System
 
-AlwaysBot supports any LLM API. New models require only a config change.
+AlwaysBot supports the same providers as Hermes (and any future OpenAI-compatible endpoint). New models = config only.
 
-## Configuration
+## Built-in / First-class Providers
 
-All providers are defined in `configs/providers.yml` (or environment).
+| Provider | ID | Notes |
+|----------|----|-------|
+| OpenRouter | openrouter | 200+ models, routing |
+| Fireworks AI | fireworks | Fast open models |
+| Anthropic | anthropic | Claude (API or Claude Code auth) |
+| xAI | xai | Grok |
+| DeepSeek | deepseek | Excellent price/perf |
+| MiniMax | minimax | Global |
+| MiniMax (China) | minimax-cn | China endpoint |
+| OpenCode Zen | opencode-zen | |
+| OpenCode Go | opencode-go | |
+| NVIDIA NIM | nvidia | |
+| Ollama Cloud | ollama-cloud | |
+| LM Studio | lmstudio | Local |
+| Xiaomi MiMo | xiaomi | |
+| Arcee AI | arcee | |
+| GMI Cloud | gmi | |
+| Azure Foundry | azure-foundry | |
+| Alibaba Cloud (Coding Plan) | alibaba-coding-plan | Subscription |
+| Alibaba Cloud (Token Plan) | alibaba-token-plan | Subscription |
+| Alibaba DashScope | alibaba | Qwen Cloud |
+| CommandCode | commandcode | |
+| DeepInfra | deepinfra | |
+| Google AI Studio | gemini | |
+| Hugging Face | huggingface | |
+| Kilo Code | kilocode | |
+| Kimi / Moonshot | kimi-coding | |
+| Kimi (China) | kimi-coding-cn | |
+| Meta Model API | meta | |
+| Nebius Token Factory | nebius | |
+| NovitaAI | novita | |
+| OpenAI API | openai | |
+| Qwen Cloud | qwen / alibaba | |
+| Ramp Router | ramp-router | |
+| StepFun Step Plan | stepfun | |
+| Tencent TokenHub | tencent-tokenhub | |
+| Tencent TokenPlan | tencent-tokenplan | |
+| Upstage Solar | upstage | |
+| Vercel AI Gateway | ai-gateway | |
+| Z.AI (GLM) | zai | |
+| Nous Portal | nous | Subscription |
+| OpenAI Codex | openai-codex | ChatGPT OAuth |
+| GitHub Copilot | copilot | |
 
-### Built-in Providers
+## Custom Providers
 
-| Provider     | ID           | Notes                          |
-|--------------|--------------|--------------------------------|
-| DeepSeek     | deepseek     | Excellent price/performance    |
-| Qwen         | qwen         | Alibaba, very cheap Flash models |
-| Xiaomi MiMo  | mimo         | Aggressive pricing             |
-| Anthropic    | anthropic    | Claude Haiku / Sonnet / Opus   |
-| OpenAI       | openai       | GPT series                     |
-| xAI          | xai          | Grok                           |
-| Gemini       | gemini       | Google                         |
-| OpenRouter   | openrouter   | 200+ models                    |
-| Local        | local        | Ollama / vLLM / llama.cpp      |
-
-### Custom Providers (any OpenAI-compatible)
+Any OpenAI-compatible endpoint (base_url + api_key + model).
 
 ```yaml
 custom_providers:
-  - name: my-gpu-server
-    base_url: http://192.168.1.10:8000/v1
-    api_key: optional
-    models:
-      qwen3.5:27b:
-        context_length: 32768
-  - name: future-model
+  - name: my-server
+    base_url: http://localhost:8000/v1
+  - name: future-lab
     base_url: https://api.newlab.com/v1
-    api_key: ${FUTURE_API_KEY}
+    api_key: ${FUTURE_KEY}
 ```
 
-### Routing Strategies
+## Routing & Subscriptions
 
-```yaml
-routing:
-  default:
-    provider: deepseek
-    model: deepseek-v4-flash
-  fallback:
-    - provider: qwen
-      model: qwen3.7-flash
-    - provider: mimo
-      model: mimo-v2.6-flash
-  by_task:
-    coding: 
-      provider: deepseek
-      model: deepseek-v4-pro
-    reasoning:
-      provider: anthropic
-      model: claude-haiku-5.5
-  smart:
-    enabled: true
-    cheap_model:
-      provider: qwen
-      model: qwen3.7-flash
-    max_simple_chars: 200
-```
+Subscriptions (MiniMax M Plan, Alibaba Coding/Token Plan, Claude Max, etc.) are treated as normal providers with their API key. Quotas are handled at the routing / monitoring layer.
 
-### Adding a Future Model
-
-1. Add a new entry under `custom_providers` or `built_in`.
-2. Optionally set `context_length`.
-3. Use it in routing.
-4. No code change needed.
-
-Context length is auto-detected from `/v1/models` when possible, with config override.
+See `configs/providers.example.yml` for a full example.

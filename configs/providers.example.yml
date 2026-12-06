@@ -1,12 +1,14 @@
-# Example multi-provider configuration
-# Copy to configs/providers.yml and fill API keys
+# Exhaustive example — copy and fill keys
+# Most are optional; enable only what you use
 
 built_in:
   deepseek:
     api_key: ${DEEPSEEK_API_KEY}
+  minimax:
+    api_key: ${MINIMAX_API_KEY}
   qwen:
     api_key: ${DASHSCOPE_API_KEY}
-  mimo:
+  xiaomi:
     api_key: ${XIAOMI_API_KEY}
   anthropic:
     api_key: ${ANTHROPIC_API_KEY}
@@ -14,14 +16,24 @@ built_in:
     api_key: ${OPENAI_API_KEY}
   xai:
     api_key: ${XAI_API_KEY}
+  openrouter:
+    api_key: ${OPENROUTER_API_KEY}
+  fireworks:
+    api_key: ${FIREWORKS_API_KEY}
+  zai:
+    api_key: ${GLM_API_KEY}
+  kimi:
+    api_key: ${KIMI_API_KEY}
 
 custom_providers:
   - name: local
     base_url: http://localhost:11434/v1
-    # no api_key for Ollama
-  - name: future
-    base_url: https://api.futurelab.com/v1
-    api_key: ${FUTURE_API_KEY}
+  - name: alibaba-coding
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key: ${ALIBABA_CODING_PLAN_API_KEY}
+  - name: minimax-mplan
+    base_url: https://api.minimax.io/v1
+    api_key: ${MINIMAX_MPLAN_KEY}
 
 routing:
   default:
@@ -30,13 +42,13 @@ routing:
   fallback:
     - provider: qwen
       model: qwen3.7-flash
-    - provider: mimo
-      model: mimo-v2.6-flash
+    - provider: minimax
+      model: MiniMax-M3.1-Flash
   by_task:
     coding:
       provider: deepseek
       model: deepseek-v4-pro
-    hard_reasoning:
+    hard:
       provider: anthropic
       model: claude-haiku-5.5
   smart:
@@ -44,11 +56,3 @@ routing:
     cheap_model:
       provider: qwen
       model: qwen3.7-flash
-
-# Per-bot override example
-bots:
-  anna:
-    routing:
-      default:
-        provider: anthropic
-        model: claude-sonnet-5.5
