@@ -1,12 +1,13 @@
 # Partage d'agents et Team Bots
 
-AlwaysBot permet de partager des bots comme des teammates (style Grok Bot Team Bots) et de les exposer facilement sur des canaux (style partage Megatron via WhatsApp).
+AlwaysBot permet de partager des bots et des projets. Le style principal est proche de Megatron (conversations privées par utilisateur, mais le bot a la connaissance globale du projet).
 
 ## Objectifs
 
-- Partager un bot ou un projet avec d'autres personnes (teammates)
-- Agents communs avec mémoire / ordinateur partagés
-- Chaque utilisateur garde sa conversation privée
+- Partager un bot ou un projet avec d'autres personnes
+- Plusieurs personnes peuvent travailler sur le même projet et demander aux bots
+- Conversations privées par utilisateur
+- Le bot a la connaissance de tout le projet (mémoire / contexte partagé)
 - Accès simple (lien, invitation, ou canal type WhatsApp / Telegram)
 - Location / accès temporaire possible
 - Accès web + apps mobiles (Android / iPhone)
@@ -14,12 +15,13 @@ AlwaysBot permet de partager des bots comme des teammates (style Grok Bot Team B
 
 ## Modes de partage
 
-### 1. Team Bot (style Grok)
-- Un bot partagé entre plusieurs personnes
-- Même configuration, skills, fichiers, apps
-- Conversations privées par utilisateur
+### 1. Projet partagé (style Megatron)
+- On lance un projet avec des bots
+- Plusieurs personnes peuvent y travailler et poser des questions aux bots
+- Chaque utilisateur a sa propre conversation
+- Le bot a la connaissance globale de tout ce qui se passe dans le projet (mémoire partagée)
 - Rôles : Owner / Manager / Collaborator
-- Invitation par lien ou email
+- Invitation par lien
 
 ### 2. Canal externe (style Megatron / WhatsApp)
 - Le bot peut être contacté via WhatsApp, Telegram, Slack, etc.
@@ -47,7 +49,8 @@ Quand l'utilisateur envoie plusieurs messages avant que le bot réponde :
 ## Cas d'usage
 
 - Toi + Othman sur Megatron (WhatsApp) → même chose avec AlwaysBot
-- Équipe qui partage un bot de projet
+- Projet partagé où plusieurs personnes demandent aux bots
+- Équipe qui travaille sur le même contexte
 - Accès depuis le téléphone ou le web
 - Service de location d'agents
 
@@ -55,12 +58,13 @@ Quand l'utilisateur envoie plusieurs messages avant que le bot réponde :
 
 1. Invitation simple par lien
 2. Rôles de base (owner / member)
-3. Mémoire et ordinateur partagés pour les bots invités
-4. Passerelle WhatsApp / Telegram
-5. Interface web
-6. Gestion multi-messages (buffer + regroupement)
-7. Apps mobiles (plus tard)
-8. Permissions fines + facturation (plus tard)
+3. Mémoire et contexte partagés au niveau du projet
+4. Conversations isolées par utilisateur
+5. Passerelle WhatsApp / Telegram
+6. Interface web
+7. Gestion multi-messages (buffer + regroupement)
+8. Apps mobiles (plus tard)
+9. Permissions fines + facturation (plus tard)
 
 ## Statut
 
