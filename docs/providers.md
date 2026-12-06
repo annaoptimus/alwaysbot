@@ -48,7 +48,7 @@ AlwaysBot supports the same providers as Hermes (and any future OpenAI-compatibl
 | OpenAI Codex | openai-codex | ChatGPT OAuth |
 | GitHub Copilot | copilot | |
 
-## Custom Providers
+## Custom Providers (any OpenAI-compatible)
 
 Any OpenAI-compatible endpoint (base_url + api_key + model).
 
@@ -59,6 +59,23 @@ custom_providers:
   - name: future-lab
     base_url: https://api.newlab.com/v1
     api_key: ${FUTURE_KEY}
+```
+
+## Specialized APIs (media, tools, etc.)
+
+APIs non OpenAI-compatible (Higgsfield pour images/vidéos, autres services génératifs, etc.) sont intégrées comme **outils / plugins**, pas comme providers LLM principaux.
+
+- Higgsfield : génération image/vidéo (API async)
+- Autres APIs spécialisées : ajoutées via le système d'outils
+- Le bot peut appeler ces outils pendant ses tours
+
+Exemple d'ajout :
+```yaml
+tools:
+  - name: higgsfield
+    type: http
+    base_url: https://api.higgsfield.ai
+    auth: ${HIGGSFIELD_KEY}
 ```
 
 ## Routing & Subscriptions
