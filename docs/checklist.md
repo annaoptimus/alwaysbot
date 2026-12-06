@@ -11,7 +11,7 @@ Légende : doc = fichier où c'est écrit.
 | Bots nommés, permanents, mémoire propre | README, features |
 | Un environnement isolé par bot (Docker) | architecture, features |
 | Threads, historique, recherche dans l'historique | README |
-| Revenir en arrière, brancher, épingler, exporter une conversation | README |
+| Revenir en arrière, brancher, exporter une conversation | README |
 | Corriger le bot pendant qu'il travaille (steering) | README |
 | Routines : horaire, événement, webhook signé | README, features, capabilities |
 | Le bot travaille même si l'ordinateur de l'humain est fermé | features |
@@ -52,7 +52,20 @@ Légende : doc = fichier où c'est écrit.
 | Notifications téléphone et ordinateur : action ou suivi | capabilities |
 | Fuseau horaire de la personne pour les routines | operations |
 
-## 5. Mémoire
+## 5. Liste
+
+| Point | Doc |
+|---|---|
+| Épingler une discussion ou un projet, ordre manuel, toujours en haut | inbox |
+| Étoile, sans changer l'ordre | inbox |
+| Marqueurs de projet : en cours, en attente, bloqué, à relire, terminé | inbox |
+| Une activité remonte la ligne, jamais au-dessus des épinglés | inbox |
+| Pastille non lu, par personne, style Grok | inbox |
+| Remarquer comme non lu pour relire plus tard | inbox |
+| Action requise distincte du simple non lu | inbox |
+| Muet, archiver, filtres, aperçu, brouillon, bot en train d'écrire | inbox |
+
+## 6. Mémoire
 
 | Point | Doc |
 |---|---|
@@ -60,7 +73,7 @@ Légende : doc = fichier où c'est écrit.
 | Graphe neuronal visualisable | memory |
 | Tout est visualisable : cache, tokens, graphe | memory |
 
-## 6. Résilience
+## 7. Résilience
 
 | Point | Doc |
 |---|---|
@@ -69,7 +82,7 @@ Légende : doc = fichier où c'est écrit.
 | Pas de double envoi (mail, facture, commande) | operations |
 | Mise à jour du logiciel sans perdre les bots. Retour arrière si échec | operations |
 
-## 7. Machine
+## 8. Machine
 
 | Point | Doc |
 |---|---|
@@ -82,7 +95,7 @@ Légende : doc = fichier où c'est écrit.
 | SMS via un agent sur le téléphone (Sally) | operations |
 | Navigation web interactive, l'humain peut intervenir | capabilities |
 
-## 8. Communication
+## 9. Communication
 
 | Point | Doc |
 |---|---|
@@ -95,7 +108,7 @@ Légende : doc = fichier où c'est écrit.
 | Plugins MCP | README |
 | Récupérer factures, commandes, réservations | operations |
 
-## 9. Métier
+## 10. Métier
 
 | Point | Doc |
 |---|---|
@@ -108,7 +121,7 @@ Légende : doc = fichier où c'est écrit.
 | Simville | capabilities |
 | Robotique, plus tard | capabilities |
 
-## 10. Exploitation
+## 11. Exploitation
 
 | Point | Doc |
 |---|---|
@@ -131,6 +144,6 @@ Le README d'origine couvre en plus, et il ne faut pas les perdre au moment de co
 1. Bot + mémoire + un provider
 2. Terminal, fichiers, navigateur
 3. Routines, connecteurs, notifications
-4. Partage (projet, rôles, messages hors ligne)
+4. Partage (projet, rôles, messages hors ligne) et la liste (non lu, épingles)
 5. Vault, backups chiffrés, audit, plafond
 6. Le reste (vision, voix, smart home, ERP, robotique)
