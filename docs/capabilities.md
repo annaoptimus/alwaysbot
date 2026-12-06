@@ -40,6 +40,35 @@ Un bot spécialisé (skill + instructions) peut être un expert finance, un expe
 
 Voir aussi `docs/domains.md`.
 
+## Notifications (téléphone et ordinateur)
+
+L'humain doit être prévenu sans avoir à ouvrir le chat :
+
+- Sur le **téléphone** (push app) et sur l'**ordinateur** (desktop / web)
+- Deux types :
+  - **Action requise** : le bot attend une décision (approval, question, erreur bloquante)
+  - **Suivi** : avancement d'un projet, routine terminée, résumé, rien à faire
+- Réglable par utilisateur et par projet (tout, actions seulement, silencieux)
+- Même notification accessible depuis le web, l'app et les gateways
+
+## Connecteurs
+
+Les bots se branchent sur les services déjà utilisés, comme Grok Bot / MausBot :
+
+- Gmail et autres mails
+- Calendar, Drive, GitHub, Slack, Notion, et autres via un registre de connecteurs
+- Chaque connexion est dans le vault, avec les permissions de l'utilisateur
+- Un bot n'utilise un connecteur que s'il y est autorisé
+
+## Routines automatiques
+
+Un bot peut travailler sans qu'on lui reparle :
+
+- Planification (heure, jour, cron)
+- Déclencheurs : mail reçu, webhook, événement d'un connecteur, fin d'une autre routine
+- Historique des runs (succès, échec, ce qui a été fait)
+- Notification à la fin, ou seulement si une action humaine est nécessaire
+
 ## Smart Home (style Home Assistant)
 
 - Contrôle d'appareils connectés
@@ -132,6 +161,7 @@ Voir aussi `docs/domains.md`.
 - Vidéo-conférence avec vision en direct
 - Coding agent (style Claude Code)
 - Construire et opérer un back-office type Odoo (finance, stocks, e-commerce, compta)
+- Être notifié sur le téléphone ou l'ordi qu'une action est requise, ou juste de l'avancement
 
 ## Statut
 
