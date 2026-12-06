@@ -42,11 +42,13 @@
 - Group chats multi-bots
 - Orchestration : lancer des projets différents avec différents bots (style Grok Bot)
 
-## Communication
+## Communication & Voice / Video
 
 - Emails propres par bot
 - Numéros de téléphone (en option, payant)
-- Voice
+- Discussion vocale
+- **Vidéo-conférence** : parler à un ou plusieurs bots en même temps
+- **Vision en direct** : le bot peut accéder à la caméra, voir en temps réel, analyser et commenter
 
 ## Permissions / Approvals
 
@@ -86,6 +88,7 @@
 - Interface visuelle pour tout piloter
 - Conférences multi-bots
 - Projets orchestrés
+- Vidéo-conférence avec vision en direct
 
 ## Statut
 
