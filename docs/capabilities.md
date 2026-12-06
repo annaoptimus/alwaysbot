@@ -1,5 +1,18 @@
 # Capacités avancées
 
+## Coding agent (style Claude Code)
+
+Les bots doivent pouvoir faire ce qu'on fait avec Claude Code (et équivalents : Cursor, etc.) :
+
+- Lire, écrire et éditer des fichiers de code
+- Exécuter des commandes dans le terminal
+- Naviguer dans un projet / codebase
+- Débugger, tester, commit, etc.
+- Conscience du projet et modifications multi-fichiers
+- Utiliser des outils de développement dans leur environnement isolé
+
+C'est une capacité de base (via le computer always-on + terminal + filesystem).
+
 ## Smart Home (style Home Assistant)
 
 - Contrôle d'appareils connectés
@@ -89,6 +102,7 @@
 - Conférences multi-bots
 - Projets orchestrés
 - Vidéo-conférence avec vision en direct
+- Coding agent (style Claude Code)
 
 ## Statut
 
