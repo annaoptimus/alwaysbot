@@ -4,18 +4,20 @@ En cas de problème, les bots AlwaysBot doivent pouvoir s'auto-diagnostiquer, s'
 
 ## Objectifs
 
-- Détecter les pannes (bot bloqué, erreur répétée, container down, etc.)
+- Détecter les pannes automatiquement (bot bloqué, erreur répétée, container down, etc.)
 - Auto-diagnostic
 - Auto-réparation quand possible
 - Réparation mutuelle entre bots
 - Remontée claire à l'humain si nécessaire
+- Ne pas attendre qu'un humain se rende compte que ça bug
 
 ## Mécanismes
 
-### 1. Auto-diagnostic
-- Health checks réguliers
+### 1. Auto-diagnostic (automatique)
+- Health checks réguliers et automatiques
 - Analyse des logs / erreurs
 - Détection de boucles ou blocages
+- Les bots se vérifient entre eux en permanence
 
 ### 2. Auto-réparation
 - Redémarrage du container
@@ -27,6 +29,7 @@ En cas de problème, les bots AlwaysBot doivent pouvoir s'auto-diagnostiquer, s'
 - Un bot peut inspecter / redémarrer un autre bot
 - Possible via group chat ou routine dédiée
 - Permissions contrôlées (owner / manager)
+- Déclenchement automatique
 
 ### 4. Escalade
 - Si la réparation échoue → notification à l'humain
@@ -35,12 +38,12 @@ En cas de problème, les bots AlwaysBot doivent pouvoir s'auto-diagnostiquer, s'
 ## Cas d'usage
 
 - Bot bloqué sur une erreur API → redémarrage automatique
-- Container crash → un autre bot le relance
+- Container crash → un autre bot le relance automatiquement
 - Problème de mémoire → compression / reset
 
 ## Implémentation (v1)
 
-1. Health checks basiques
+1. Health checks basiques automatiques
 2. Commandes de restart entre bots
 3. Logs centralisés
 4. Notifications
