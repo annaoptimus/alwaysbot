@@ -9,6 +9,7 @@ AlwaysBot permet de partager des bots et des projets. Le style principal est pro
 - Conversations privées par utilisateur
 - Le bot a la connaissance de tout le projet (mémoire / contexte partagé)
 - Accès simple (lien, invitation, ou canal type WhatsApp / Telegram)
+- **Invitation et rejet** : on peut inviter des gens, et les rejeter (sauf l'admin qui ne peut pas être rejeté)
 - Location / accès temporaire possible
 - Accès web + apps mobiles (Android / iPhone)
 - Gestion intelligente des messages multiples (style Grok)
@@ -22,6 +23,7 @@ AlwaysBot permet de partager des bots et des projets. Le style principal est pro
 - Le bot a la connaissance globale de tout ce qui se passe dans le projet (mémoire partagée)
 - Rôles : Owner / Manager / Collaborator
 - Invitation par lien
+- **Rejet possible** : Owner / Manager peuvent rejeter des membres (l'admin/Owner ne peut pas être rejeté)
 
 ### 2. Canal externe (style Megatron / WhatsApp)
 - Le bot peut être contacté via WhatsApp, Telegram, Slack, etc.
@@ -65,6 +67,7 @@ Quand l'utilisateur envoie plusieurs messages avant que le bot réponde :
 7. Gestion multi-messages (buffer + regroupement)
 8. Apps mobiles (plus tard)
 9. Permissions fines + facturation (plus tard)
+10. Rejet de membres (sauf admin)
 
 ## Statut
 
