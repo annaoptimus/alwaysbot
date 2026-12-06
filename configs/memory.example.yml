@@ -1,0 +1,30 @@
+# Memory configuration example
+
+provider: local   # local | honcho | mem0 | custom
+
+layers:
+  working:
+    max_tokens: 32000
+  short_term:
+    ttl_hours: 72
+    max_entries: 500
+  episodic:
+    ttl_days: 90
+  semantic:
+    permanent: true
+
+consolidation:
+  enabled: true
+  interval_hours: 6
+  strategy: summarize_and_promote
+
+forgetting:
+  enabled: true
+  decay_factor: 0.95
+
+retrieval:
+  hybrid: true
+  weights:
+    semantic: 0.5
+    recency: 0.3
+    importance: 0.2

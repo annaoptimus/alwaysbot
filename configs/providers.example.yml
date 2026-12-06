@@ -1,0 +1,54 @@
+# Example multi-provider configuration
+# Copy to configs/providers.yml and fill API keys
+
+built_in:
+  deepseek:
+    api_key: ${DEEPSEEK_API_KEY}
+  qwen:
+    api_key: ${DASHSCOPE_API_KEY}
+  mimo:
+    api_key: ${XIAOMI_API_KEY}
+  anthropic:
+    api_key: ${ANTHROPIC_API_KEY}
+  openai:
+    api_key: ${OPENAI_API_KEY}
+  xai:
+    api_key: ${XAI_API_KEY}
+
+custom_providers:
+  - name: local
+    base_url: http://localhost:11434/v1
+    # no api_key for Ollama
+  - name: future
+    base_url: https://api.futurelab.com/v1
+    api_key: ${FUTURE_API_KEY}
+
+routing:
+  default:
+    provider: deepseek
+    model: deepseek-v4-flash
+  fallback:
+    - provider: qwen
+      model: qwen3.7-flash
+    - provider: mimo
+      model: mimo-v2.6-flash
+  by_task:
+    coding:
+      provider: deepseek
+      model: deepseek-v4-pro
+    hard_reasoning:
+      provider: anthropic
+      model: claude-haiku-5.5
+  smart:
+    enabled: true
+    cheap_model:
+      provider: qwen
+      model: qwen3.7-flash
+
+# Per-bot override example
+bots:
+  anna:
+    routing:
+      default:
+        provider: anthropic
+        model: claude-sonnet-5.5
