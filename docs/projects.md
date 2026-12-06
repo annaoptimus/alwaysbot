@@ -49,7 +49,9 @@ Un minuteur sur une tâche. 25 minutes de travail, 5 de pause, réglable. Il ne 
 ## Lien avec le reste
 
 - Les marqueurs de la liste (en cours, bloqué, terminé) reflètent l'état du projet, pas une deuxième liste
-- Une tâche à faire peut créer une notification « action requise »
+- Assigner une carte à quelqu'un crée un signal « action requise » pour cette personne, pas seulement un non-lu
+- Quand le bot finit le travail lié à une carte, il la déplace lui-même (par exemple En cours vers Terminé)
+- Deux personnes qui déplacent la même carte en même temps : le dernier geste gagne, et le mouvement reste dans l'audit
 - Le fuseau horaire de la personne s'applique aux échéances affichées
 
 ## Statut
