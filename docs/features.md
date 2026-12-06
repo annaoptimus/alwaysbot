@@ -10,12 +10,13 @@ Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**, plus domain s
 | Per-bot memory | ✅ | ✅ | ✅ |
 | Shared / per-bot computer | Shared | Both | Both |
 | Routines (schedule + events) | ✅ | ✅ | ✅ |
+| Notifications (phone + desktop, action or progress) | ✅ | Partial | ✅ |
+| Connectors (Gmail, Calendar, GitHub, Slack…) | ✅ | ✅ | ✅ |
 | Multi-bot groups & handoff | ✅ | ✅ | ✅ |
 | Browser + terminal + files | ✅ | ✅ | ✅ |
 | Coding agent (Claude Code style) | Partial | ✅ | ✅ |
 | Domain systems (finance, ecom, accounting, Odoo-style ERP) | ❌ | Partial | ✅ |
 | Own email address per bot | ✅ | Via connectors | ✅ |
-| Connectors (Composio etc.) | ✅ | ✅ | ✅ |
 | Voice | ✅ | ✅ | ✅ |
 | Mobile / PWA | ✅ | ✅ | ✅ |
 | Self-hostable | ❌ | ✅ | ✅ |
@@ -43,11 +44,18 @@ Target: full parity with **Grok Bot** + **MausBot / OpenMausBot**, plus domain s
 - Slack / other messaging presence
 - Calendar and tool access
 - Credential vault
+- Connectors: Gmail and other mail, Calendar, Drive, GitHub, Slack, Notion, and more
 
 ### Automation
-- Scheduled routines
-- Event / webhook triggers
+- Scheduled routines (time, day, cron)
+- Event / webhook / connector triggers
 - Run history and receipts
+- Notify on completion, or only when a human must act
+
+### Notifications
+- Phone push and desktop / web
+- Action required (approval, question, blocker) vs progress only
+- Per user and per project: all, actions only, or silent
 
 ### Access
 - Web + PWA + mobile
