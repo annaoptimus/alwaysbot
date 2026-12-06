@@ -1,58 +1,43 @@
-# Exhaustive example — copy and fill keys
-# Most are optional; enable only what you use
+# AlwaysBot providers example
+# MiniMax first (user subscription), then DeepSeek / Qwen / MiMo
 
 built_in:
-  deepseek:
-    api_key: ${DEEPSEEK_API_KEY}
   minimax:
     api_key: ${MINIMAX_API_KEY}
+  deepseek:
+    api_key: ${DEEPSEEK_API_KEY}
   qwen:
     api_key: ${DASHSCOPE_API_KEY}
   xiaomi:
     api_key: ${XIAOMI_API_KEY}
   anthropic:
     api_key: ${ANTHROPIC_API_KEY}
-  openai:
-    api_key: ${OPENAI_API_KEY}
-  xai:
-    api_key: ${XAI_API_KEY}
-  openrouter:
-    api_key: ${OPENROUTER_API_KEY}
-  fireworks:
-    api_key: ${FIREWORKS_API_KEY}
-  zai:
-    api_key: ${GLM_API_KEY}
-  kimi:
-    api_key: ${KIMI_API_KEY}
 
 custom_providers:
-  - name: local
-    base_url: http://localhost:11434/v1
-  - name: alibaba-coding
-    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    api_key: ${ALIBABA_CODING_PLAN_API_KEY}
   - name: minimax-mplan
     base_url: https://api.minimax.io/v1
     api_key: ${MINIMAX_MPLAN_KEY}
 
 routing:
   default:
-    provider: deepseek
-    model: deepseek-v4-flash
+    provider: minimax
+    model: MiniMax-M3.1-Flash
   fallback:
+    - provider: deepseek
+      model: deepseek-v4.1-flash
     - provider: qwen
-      model: qwen3.7-flash
-    - provider: minimax
-      model: MiniMax-M3.1-Flash
+      model: qwen3.8-flash
+    - provider: xiaomi
+      model: mimo-v2.6-flash
   by_task:
     coding:
-      provider: deepseek
-      model: deepseek-v4-pro
+      provider: minimax
+      model: MiniMax-M3.1-Flash
     hard:
       provider: anthropic
       model: claude-haiku-5.5
   smart:
     enabled: true
     cheap_model:
-      provider: qwen
-      model: qwen3.7-flash
+      provider: deepseek
+      model: deepseek-v4.1-flash
