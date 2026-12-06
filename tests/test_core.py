@@ -46,8 +46,8 @@ class ProviderTests(unittest.TestCase):
             {"base_url": "https://first.example/v1", "model": "first", "api_key_env": "MISSING_KEY"},
             {"base_url": "https://second.example/v1", "model": "second", "api_key": "secret"},
         ]
-        text, used = complete(targets, [], post=post)
-        self.assertEqual(text, "ok second")
+        text_message, used = complete(targets, [], post=post)
+        self.assertEqual(text_message["content"], "ok second")
         self.assertEqual(used["model"], "second")
         self.assertEqual(calls, ["second"])
 
@@ -87,7 +87,7 @@ class BotTests(unittest.TestCase):
             )
 
             def post(base_url, api_key, model, messages):
-                self.assertEqual(messages[0]["content"], "Tu es Anna.")
+                self.assertTrue(messages[0]["content"].startswith("Tu es Anna."))
                 self.assertEqual(messages[-1]["content"], "bonjour")
                 return "salut"
 

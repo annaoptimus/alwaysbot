@@ -12,12 +12,14 @@ class ProviderError(Exception):
     pass
 
 
-def post_chat(base_url: str, api_key: str, model: str, messages: list[dict], timeout: int = 60) -> str:
+def post_chat(base_url: str, api_key: str, model: str, messages: list[dict], tools=None, timeout: int = 90) -> dict:
     url = base_url.rstrip("/") + "/chat/completions"
-    body = json.dumps({"model": model, "messages": messages}).encode("utf-8")
+    body = {"model": model, "messages": messages}
+    if tools:
+        body["tools"] = tools
     request = urllib.request.Request(
         url,
-        data=body,
+        data=json.dumps(body).encode("utf-8"),
         headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
         method="POST",
     )
@@ -30,12 +32,12 @@ def post_chat(base_url: str, api_key: str, model: str, messages: list[dict], tim
     except urllib.error.URLError as exc:
         raise ProviderError("cannot reach " + url + ": " + str(exc.reason)) from exc
     try:
-        return payload["choices"][0]["message"]["content"]
+        return payload["choices"][0]["message"]
     except (KeyError, IndexError, TypeError) as exc:
         raise ProviderError("unexpected provider response") from exc
 
 
-def complete(targets: list[dict], messages: list[dict], post=post_chat) -> tuple[str, dict]:
+def complete(targets: list[dict], messages: list[dict], tools=None, post=post_chat) -> tuple[dict, dict]:
     if not targets:
         raise ProviderError("no provider configured")
     errors = []
@@ -45,8 +47,17 @@ def complete(targets: list[dict], messages: list[dict], post=post_chat) -> tuple
             errors.append(target.get("model", "?") + ": missing API key")
             continue
         try:
-            text = post(target["base_url"], api_key, target["model"], messages)
-            return text, target
+            try:
+                message = post(target["base_url"], api_key, target["model"], messages, tools)
+            except ProviderError:
+                if not tools:
+                    raise
+                message = post(target["base_url"], api_key, target["model"], messages, None)
+            except TypeError:
+                message = post(target["base_url"], api_key, target["model"], messages)
+            if isinstance(message, str):
+                message = {"role": "assistant", "content": message}
+            return message, target
         except ProviderError as exc:
             errors.append(str(exc))
     raise ProviderError("all providers failed: " + " | ".join(errors))

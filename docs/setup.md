@@ -19,7 +19,7 @@ Puis :
 4. Copie `.env.example` en `.env` et mets `MINIMAX_API_KEY`
 5. `docker compose up -d --build`
 
-Le cœur écoute sur le port 8787.
+Le cœur écoute sur le port 8787. La page est sur `/`.
 
 ```bash
 curl http://127.0.0.1:8787/health
