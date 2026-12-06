@@ -1,38 +1,58 @@
-# Memory System
+# Mémoire et optimisation Cache Hit
 
-Multi-layer memory inspired by neuroscience and neural organization (Othman).
+AlwaysBot organise progressivement sa mémoire et maximise le prompt caching (cache hit) pour réduire le coût des tokens.
 
-## Layers
+## Objectifs
 
-| Layer      | Storage          | Lifetime     | Content                     |
-|------------|------------------|--------------|-----------------------------|
-| Working    | In-memory / Redis| Session      | Current conversation        |
-| Short-term | SQLite / Vector  | Hours–Days   | Recent turns & summaries    |
-| Episodic   | Vector + metadata| Weeks–Months | Specific events             |
-| Semantic   | Knowledge graph / Vector | Permanent | Facts, preferences, skills |
+- Mémoire structurée et évolutive
+- Maximise les cache hits (préfixe réutilisable)
+- Réduction forte du coût sur les agents long-running
+- Contexte stable entre les tours
 
-## Mechanisms
+## Organisation de la mémoire
 
-- **Consolidation** (sleep-like): periodic summarization and promotion between layers
-- **Controlled forgetting**: decay + interference
-- **Reconsolidation**: update memory on retrieval
-- **Hybrid retrieval**: semantic + recency + importance + entity graph
+### Structure recommandée
 
-## Pluggable Backends
+```
+memory/
+  system.md          # Instructions fixes (fort cache hit)
+  tools.md           # Liste des outils (stable)
+  long_term.md       # Faits durables
+  short_term.md      # Contexte récent
+  episodic/          # Épisodes importants
+```
 
-Implement the `MemoryProvider` interface:
+### Principes
 
-- `write(event)`
-- `recall(query, layers, limit)`
-- `consolidate()`
-- `forget(criteria)`
+- **Stable en premier** : system prompt + tools + mémoire long terme en début de prompt
+- **Variable après** : historique récent, messages utilisateur
+- Mise à jour progressive (pas de réécriture complète à chaque tour)
 
-Supported out of the box (planned):
-- Local (SQLite + optional vector)
-- Honcho
-- Mem0
-- Custom
+## Cache Hit
 
-## Per-bot Memory
+La plupart des providers (DeepSeek, Qwen, MiMo, Anthropic, MiniMax…) supportent le prompt caching.
 
-Each bot has its own isolated memory volume. Sharing is explicit (project or agent rental).
+- Préfixe identique → cache hit (~99 % moins cher)
+- Très efficace pour :
+  - System prompt fixe
+  - Liste d'outils
+  - Mémoire long terme
+  - Conversations multi-tours
+
+### Stratégie AlwaysBot
+
+1. Construire le prompt avec les parties stables en premier
+2. Ne modifier le préfixe que quand c'est nécessaire
+3. Tracker le taux de cache hit par provider
+4. Adapter le routing si un provider a un meilleur cache
+
+## Implémentation (v1)
+
+- Structure de mémoire par bot
+- Construction de prompt optimisée pour le cache
+- Métriques cache hit (quand disponibles)
+- Nettoyage / compression progressive de la mémoire
+
+## Statut
+
+À intégrer dès le cœur bot + providers.
