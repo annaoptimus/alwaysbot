@@ -13,6 +13,7 @@
 - Visualisation mémoire (graphe neuronal)
 - Dashboards personnalisés
 - Interfaces pour contrôle (smart home, monitoring, etc.)
+- UI/UX inspirée de Grok Bot ou Hermes Desktop
 
 ## Simville (ou équivalent amélioré)
 
@@ -35,6 +36,47 @@
 - Isolation (un bot ne casse pas les autres)
 - Persistance
 
+## Conférence / Multi-bots
+
+- Un bot peut parler avec un ou plusieurs autres bots en même temps (style conférence)
+- Group chats multi-bots
+- Orchestration : lancer des projets différents avec différents bots (style Grok Bot)
+
+## Communication
+
+- Emails propres par bot
+- Numéros de téléphone (en option, payant)
+- Voice
+
+## Permissions / Approvals
+
+- Configurable par utilisateur (style Claude ou Grok)
+- Niveaux : Ask / Auto / Full access
+
+## Skills
+
+- Système de skills réutilisables (calqué sur MausBot / Hermes)
+
+## Coût & Viabilité financière
+
+- Suivi du coût par bot
+- Système de paiement (par utilisation, par mois, ou autre)
+- Pour rendre le projet viable financièrement
+
+## Accès mondial
+
+- Utiliser le bot depuis n'importe où dans le monde (style Grok Bot)
+
+## Modèles locaux
+
+- Support modèles locaux (style Hermes / Ollama)
+
+## Robotique (futur)
+
+- Les bots pourront être mis dans des robots
+- Leur donner des corps matériels
+- Rejoindre le projet robotic
+
 ## Cas d'usage
 
 - Contrôle maison connectée
@@ -42,6 +84,8 @@
 - WhatsApp Web depuis le bot
 - Environnement custom avec apps installées
 - Interface visuelle pour tout piloter
+- Conférences multi-bots
+- Projets orchestrés
 
 ## Statut
 
