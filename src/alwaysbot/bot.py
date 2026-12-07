@@ -69,5 +69,32 @@ class Bot:
         self.memory.add_turn("assistant", reply)
         return reply
 
+    def reply_local(self, text: str) -> str:
+        """Answer without the online model, from memory on this device."""
+        local = (self.config.get("routing") or {}).get("local")
+        if isinstance(local, dict) and local.get("base_url") and local.get("model"):
+            try:
+                messages = self.memory.messages(text)
+                kwargs = {}
+                if self._post is not None:
+                    kwargs["post"] = self._post
+                message, _target = complete([local], messages, **kwargs)
+                reply = message.get("content") or ""
+                if reply:
+                    self.memory.add_turn("user", text)
+                    self.memory.add_turn("assistant", reply)
+                    return reply
+            except Exception:
+                pass
+        facts = self.memory.select(text, limit=3)
+        if facts:
+            lines = "\n".join("- " + node["text"] for node in facts)
+            reply = "Réponse sur cet appareil, d'après la mémoire :\n" + lines
+        else:
+            reply = "Réponse sur cet appareil. J'ai noté : " + text
+        self.memory.add_turn("user", text)
+        self.memory.add_turn("assistant", reply)
+        return reply
+
     def remember(self, text: str) -> str:
         return self.memory.add_node("fact", text)

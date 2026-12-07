@@ -72,9 +72,14 @@
 
 ## Hors ligne
 
-- Un message écrit sans réseau est gardé sur le téléphone ou l'ordinateur
-- Il part dans l'ordre dès que la connexion revient. Il n'est pas perdu
-- Plusieurs messages en attente sont regroupés, comme les messages multiples, si le bot n'a pas encore répondu
+Sans réseau, la personne choisit une fois. Le choix reste visible, en trois phrases :
+
+- **Demander avant d'envoyer.** Le message est gardé. Au retour du réseau, on demande s'il faut l'envoyer. Rien ne part sans un oui.
+- **Répondre sur cet appareil.** Réponse tout de suite, avec la mémoire locale. Ce message n'est pas renvoyé au modèle en ligne.
+- **Répondre ici, améliorer au retour.** Réponse tout de suite sur l'appareil. Au retour du réseau, la même demande est refaite avec le modèle en ligne. On prévient seulement si la réponse a changé, en montrant l'avant et l'après.
+
+Plusieurs messages en attente d'envoi sont regroupés. L'état affiché est : en ligne, hors ligne, en attente, ou réponse améliorée.
+
 - Si l'ordinateur du bot est éteint, le message attend qu'il se rallume
 - L'utilisateur voit l'état : en attente, envoyé, traité
 
