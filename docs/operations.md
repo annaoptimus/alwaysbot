@@ -80,6 +80,8 @@ Sans réseau, la personne choisit une fois. Le choix reste visible, en trois phr
 
 Plusieurs messages en attente d'envoi sont regroupés. L'état affiché est : en ligne, hors ligne, en attente, ou réponse améliorée.
 
+En avion, on ne choisit pas un mode à chaque message. Avant le décollage, « Préparer le hors-ligne » embarque l'objectif, le plan et les fichiers. Pendant le vol, une ligne : « Avion. Tu travailles sur cet appareil. » Au sol, le même objectif reprend. Voir `docs/muse.md`.
+
 - Si l'ordinateur du bot est éteint, le message attend qu'il se rallume
 - L'utilisateur voit l'état : en attente, envoyé, traité
 
