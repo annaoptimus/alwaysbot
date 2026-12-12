@@ -4,18 +4,20 @@ AlwaysBot est un seul projet. Il utilise les ordinateurs qui sont allumés et jo
 
 | Machine | Rôle | Sert à |
 |---|---|---|
-| Ce PC Windows | toujours allumé, léger | la page, les discussions, les tâches courantes |
-| DGX Spark | calcul, réservé à Othman | les modèles locaux, le travail lourd |
+| Ce PC Windows | léger | la page, les discussions, les tâches courantes |
+| DGX Spark, puis plusieurs | calcul, le premier est pour Othman | les modèles locaux, le travail lourd |
 | UGREEN | stockage | fichiers, sauvegardes, modèles entreposés |
+| Anna Raspberry | toujours allumé | surveillance, SMS, tâches légères |
 
 ## Règle
 
-- Une tâche légère va sur le PC.
-- Une tâche qui demande le GPU va sur le Spark, s'il est allumé.
-- Un fichier lourd ou une sauvegarde va sur le UGREEN.
-- On peut en ajouter d'autres. L'année prochaine, plusieurs DGX Spark travailleront en parallèle : une tâche lourde prend un Spark libre, une autre tâche lourde prend le suivant. Quand ils sont tous occupés ou éteints, la tâche attend.
-- On voit qui est en ligne et qui est éteint.
-- Une machine n'est utilisée que si son owner l'a autorisée.
+Les machines se vérifient entre elles.
+
+- Si tout le monde va bien, le travail est réparti. Plus il y a de machines saines, plus le système est puissant. Les Spark travaillent en parallèle.
+- Si une machine tombe, les autres prennent ce qu'elles peuvent faire. Le service continue.
+- En même temps, elles notent pourquoi : pas de réponse, SSH refusé, disque plein. On diagnostique la machine tombée, y compris Anna Raspberry, sans attendre que quelqu'un s'en aperçoive.
+- Si plus aucune machine ne peut faire ce travail, la tâche attend. Un modèle local n'est pas lancé sur une machine sans GPU.
+- Une machine n'entre dans le projet que si son owner l'a autorisée. On peut en ajouter d'autres.
 
 ## Statut
 

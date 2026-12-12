@@ -20,7 +20,7 @@ class PoolTests(unittest.TestCase):
             pool = Pool(Path(tmp) / "hosts.json")
             pool.add("pc", ["light"])
             pool.add("spark", ["gpu"])
-            pool.set_online("spark", False)
+            pool.report("spark", ok=False, reason="éteint")
             self.assertIsNone(pool.choose("gpu"))
             self.assertEqual(pool.choose("light")["name"], "pc")
 
@@ -37,3 +37,21 @@ class PoolTests(unittest.TestCase):
             self.assertIsNone(pool.choose("gpu"))
             pool.release(first)
             self.assertEqual(pool.choose("gpu")["name"], first)
+
+    def test_a_down_pc_does_not_stop_the_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pool = Pool(Path(tmp) / "hosts.json")
+            pool.add("pc", ["light"])
+            pool.add("annaraspberry", ["light", "sms", "watch"])
+            pool.report("pc", ok=False, reason="ssh refused")
+            self.assertEqual(pool.choose("light")["name"], "annaraspberry")
+            self.assertEqual(pool.problems(), [{"name": "pc", "reason": "ssh refused"}])
+            pool.report("annaraspberry", ok=False, reason="no reply")
+            self.assertIsNone(pool.choose("sms"))
+            self.assertEqual(
+                pool.problems(),
+                [
+                    {"name": "pc", "reason": "ssh refused"},
+                    {"name": "annaraspberry", "reason": "no reply"},
+                ],
+            )
