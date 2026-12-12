@@ -1,12 +1,32 @@
 # Cahier AlwaysBot
 
-Grokcraft lit ce fichier. Toutes les 5 minutes, si la ligne précédente est terminée, il coche la première ligne `- [ ]` encore ouverte. Une seule ligne par passage. Le PC peut être éteint : le résultat est poussé sur GitHub. Le PC le prend au prochain double-clic sur AlwaysBot, après une sauvegarde.
+Grokcraft lit ce fichier en entier avant chaque ligne. Toutes les 5 minutes, si la ligne précédente est terminée, il code la première ligne `- [ ]`. Une seule. Il teste, il coche, il pousse sur main. Le PC peut être éteint. Au double-clic sur AlwaysBot, le PC récupère le commit après une sauvegarde dans `AlwaysBot-backups`.
 
-Références, sans les copier : Grok (bots, projets, discussions, interface sombre et simple), ChatGPT (projets, historique, modèle visible), Claude (projets, connecteurs), Mausbot (ordinateur toujours allumé, canaux), Hermes (plusieurs modèles et abonnements), Buzz de Block, https://github.com/block/buzz . Othman : les humains et les agents sont dans les mêmes projets, ils se parlent, ils voient le même travail.
+## Ce qui a été décidé
 
-Produit : des bots permanents, avec projets et discussions, utilisables sur le PC et le téléphone. L'écran ressemble à Grok : liste à gauche, discussion au centre. Pas de Kanban sur l'accueil.
+AlwaysBot est le produit. Domaine : alwaysbot.ai. Les autres noms achetés ne sont pas le produit. C'est une alternative à Grok Bot, vendable comme Mausbot : des bots permanents, avec leur propre environnement, joignables de partout quand leur ordinateur est allumé.
 
-Déjà en place : discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic droit, non-lu, dossier par agent, connecteur GitHub, Gmail par la fenêtre Google, session sur ce PC, mise à jour par le raccourci AlwaysBot.
+Les machines du projet : le PC Windows déjà en route, le Spark 128 Go réservé d'abord à Othman, le UGREEN, Anna Raspberry, puis d'autres PC et des Spark en parallèle. AlwaysBot les utilise tous. Si un est éteint, le service continue ailleurs et note pourquoi. S'ils sont tous sains, le travail se répartit. Sur le Spark, AlwaysBot et Megatron ne se mélangent pas : compte, dossier, port et mémoire séparés. Tant que Megatron occupe le GPU, AlwaysBot passe par les API.
+
+Les modèles se branchent comme sur Hermes : MiniMax d'abord parce que l'abonnement est là, puis DeepSeek, et les autres qu'on ajoutera, Qwen, Xiaomi, Z.ai, Claude, GPT. Plusieurs modèles par bot, avec une stratégie. Le préfixe stable reste en cache pour payer moins de tokens. La mémoire s'organise, et on doit pouvoir la voir.
+
+L'écran ressemble à Grok, pas à une page de réglages. Liste à gauche, discussion au centre, lisible sur le téléphone. Bots avec icônes, projets, discussions, épingler, monter, non-lu, clic droit. Pas de Kanban sur l'accueil. On ajoute les fonctions une par une, et chacune doit marcher.
+
+Plusieurs messages envoyés avant la réponse sont gardés et traités ensemble, comme Grok le fait mieux qu'OpenClaw. Hors ligne, en avion : demander avant d'envoyer, répondre seulement sur l'appareil, ou répondre ici puis améliorer au retour et dire ce qui a changé.
+
+La connexion du produit : sur ce PC, la session s'ouvre seule. Sur le téléphone, par Tailscale. Plus tard, en public, alwaysbot.ai en HTTPS et un code reçu par email, pas un mot de passe stocké. Gmail se branche par la fenêtre Google, compte huuchihoang@gmail.com, jamais par un mot de passe d'application. GitHub par un jeton. Agenda, Drive et Slack suivent.
+
+Un projet se partage. On invite, on peut rejeter, sauf l'admin. Chacun a sa conversation. Le bot connaît le projet en entier, comme Megatron. Othman, via Buzz (https://github.com/block/buzz) : les humains et les agents sont dans la même pièce, on mentionne un agent, il répond dans le fil, tout le monde voit le même travail.
+
+Les bots se diagnostiquent tout seuls, et entre eux, sans attendre qu'on voie le bug. On suit le coût par bot, avec un avertissement avant le plafond. Pause d'urgence. Brouillon ou envoi direct. Routines. Notifications sur le téléphone et le PC. Recherche. Fichiers du projet, et plus tard les factures, commandes, réservations. Modèles de bots, héritage avec ou sans données privées. Effacement des données. Depuis n'importe quel ordinateur, on atteint les machines allumées.
+
+Chaque agent a son dossier. Le Linux séparé viendra sur Ubuntu, pas sur ce Windows. Les bots doivent pouvoir coder comme Claude Code, et connaître la finance, l'e-commerce, le dropshipping, la comptabilité, au point de construire un système du genre d'Odoo. Ça s'ajoute par des instructions et des skills, pas en une fois.
+
+Plus tard, pas maintenant : voix, caméra, conférence, maison, navigateur dans l'environnement, numéro de téléphone, location d'un agent, robots.
+
+## Déjà en place
+
+Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic droit, non-lu, dossier par agent, connecteur GitHub, Gmail par la fenêtre Google, session sur ce PC, raccourci AlwaysBot, sauvegarde avant mise à jour.
 
 ## À faire
 
@@ -16,13 +36,17 @@ Déjà en place : discussions, bots, icônes, projets, épingler, monter, mémoi
 - [ ] Fichiers d'un projet, visibles dans la bibliothèque.
 - [ ] Les instructions du bot partent vraiment au modèle.
 - [ ] Plusieurs discussions par bot, sans écraser la précédente.
+- [ ] Plusieurs messages envoyés avant la réponse sont traités ensemble.
 - [ ] Afficher le modèle utilisé, MiniMax puis DeepSeek.
 - [ ] Agenda, Drive, puis Slack, sur le même modèle que Gmail.
 - [ ] Inviter quelqu'un sur un projet : conversation privée, mémoire du projet commune.
-- [ ] Notification quand une réponse arrive et que la page n'est pas ouverte.
 - [ ] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
+- [ ] Notification quand une réponse arrive et que la page n'est pas ouverte.
+- [ ] Avertissement quand un bot dépense trop.
+- [ ] Pause d'urgence du bot.
+- [ ] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
 - [ ] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 
 ## Plus tard
 
-Voix, caméra, pages, panier, ordinateur du bot, robots. On ne les commence pas tant que la liste du dessus n'est pas cochée.
+Voix, caméra, conférence, maison, navigateur, pages, panier, téléphone payant, location d'agent, robots. On ne les commence pas tant que la liste du dessus n'est pas cochée.
