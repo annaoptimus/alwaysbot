@@ -97,6 +97,38 @@
   .restore { border: 0; background: #222; color: #eee; border-radius: 999px; padding: 5px 12px; font-size: 13px; flex: none; }
   .restore:hover { background: #303030; }
   .restore:focus-visible { outline: 2px solid #777; }
+  .lib { max-width: 760px; margin: 0 auto; display: grid; gap: 6px; }
+  .lib-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 18px 10px 4px; }
+  .lib-head h2 { font-size: 15px; font-weight: 600; margin: 0; color: #d6d6d6; }
+  .lib-head .muted { font-size: 13px; }
+  .lib-project { background: #121212; border: 1px solid #222; border-radius: 14px; padding: 6px; margin-bottom: 8px; }
+  .lib-project.flash { border-color: #555; }
+  .lib-project-head { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; }
+  .lib-project-head .grow { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-add { border: 0; background: #222; color: #eee; border-radius: 999px; padding: 6px 12px; font-size: 13px; flex: none; }
+  .lib-add:hover { background: #303030; }
+  .lib-add:disabled { color: #999; cursor: default; }
+  .lib-empty { color: #8d8d8d; font-size: 14px; padding: 4px 10px 10px 48px; }
+  .file-row { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 4px 4px 4px 8px; }
+  .file-row:hover { background: #1a1a1a; }
+  .file-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; text-align: left; padding: 6px 0; }
+  .file-icon { width: 32px; height: 32px; border-radius: 8px; background: #222; display: grid; place-items: center; font-size: 16px; flex: none; }
+  .file-lines { min-width: 0; display: grid; }
+  .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta { color: #8d8d8d; font-size: 12.5px; }
+  .file-more { border: 0; background: transparent; color: #aaa; border-radius: 8px; width: 34px; height: 34px; flex: none; font-size: 18px; line-height: 1; }
+  .file-more:hover { background: #2a2a2a; color: #fff; }
+  .file-view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .file-view-bar .grow { flex: 1; min-width: 120px; }
+  .file-view-bar .ghost { text-decoration: none; display: inline-block; }
+  .file-text { background: #111; border: 1px solid #222; border-radius: 12px; padding: 14px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.5; margin: 0; overflow-x: auto; }
+  .file-image { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 12px; background: #111; }
+  .file-frame { width: 100%; height: 70vh; border: 1px solid #222; border-radius: 12px; background: #111; }
+  .file-note { background: #141414; border-radius: 12px; padding: 18px; text-align: center; }
+  @media (max-width: 800px) {
+    .lib-empty { padding-left: 10px; }
+    .file-view-bar .ghost { padding: 8px 10px; }
+  }
   #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   #toast.on { display: block; }
   @media (max-width: 800px) {
@@ -503,7 +535,8 @@ function bindSide() {
       showPop(event, [
         {label: "Renommer", run: () => openRename("project", project.id)},
         {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
-        {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }}
+        {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }},
+        {label: "Fichiers", run: () => showLibrary(project.id)}
       ]);
     });
   });
@@ -560,16 +593,72 @@ async function showConnectors() {
     };
   });
 }
-function showLibrary() {
+function fileIcon(file) {
+  const type = file.type || "";
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (type.startsWith("image/")) return "🖼";
+  if (type === "application/pdf") return "📕";
+  if (["csv", "xls", "xlsx"].includes(ext)) return "📊";
+  if (["zip", "tar", "gz", "7z", "rar"].includes(ext)) return "🗜";
+  if (["py", "js", "ts", "html", "css", "json", "sh", "sql", "yml", "yaml"].includes(ext)) return "💻";
+  if (type.startsWith("text/") || ["md", "txt"].includes(ext)) return "📄";
+  return "📎";
+}
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + " o";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toLocaleString("fr-BE", {maximumFractionDigits: 1}) + " Ko";
+  return (bytes / (1024 * 1024)).toLocaleString("fr-BE", {maximumFractionDigits: 1}) + " Mo";
+}
+function formatWhen(seconds) {
+  const date = new Date(seconds * 1000);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay ? "aujourd'hui " + date.toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit"})
+    : date.toLocaleDateString("fr-BE", {day: "numeric", month: "short", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric"});
+}
+function fileUrl(projectId, name, inline) {
+  return "/v1/projects/files/download?project=" + encodeURIComponent(projectId) + "&name=" + encodeURIComponent(name) + (inline ? "&inline=1" : "");
+}
+let libraryFocus = "";
+async function showLibrary(focusProject) {
   closeDrawer();
   current = null;
   view = {kind: "library", id: ""};
+  if (typeof focusProject === "string") libraryFocus = focusProject;
   document.getElementById("title").textContent = "Bibliothèque";
-  const lines = studio.chats.map((chat) => {
+  let library = {projects: []};
+  try {
+    library = await api("/v1/library/files");
+  } catch (problem) {
+    if (problem.message === "auth") return;
+  }
+  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id));
+  const chatLines = chats.map((chat) => {
     const bot = botBy(chat.bot_id);
-    return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + (chat.title || "Sans titre") + '</span></button>';
-  }).join("") || '<p class="muted">Rien pour l’instant.</p>';
-  log.innerHTML = '<div style="max-width:760px;margin:0 auto">' + lines + '</div>';
+    return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Sans titre") + '</span></button>';
+  }).join("") || '<p class="muted" style="padding:0 10px">Aucune discussion pour l’instant.</p>';
+  const totalFiles = (library.projects || []).reduce((sum, project) => sum + project.files.length, 0);
+  const projectBlocks = (library.projects || []).map((project) => {
+    const rows = project.files.map((file) =>
+      '<div class="file-row" data-file-project="' + project.id + '" data-file-name="' + escapeHtml(file.name) + '">' +
+      '<button class="file-open" type="button" data-file-open><span class="file-icon">' + fileIcon(file) + '</span>' +
+      '<span class="file-lines"><span class="file-name">' + escapeHtml(file.name) + '</span>' +
+      '<span class="file-meta">' + formatSize(file.size) + ' · ' + escapeHtml(formatWhen(file.modified)) + '</span></span></button>' +
+      '<button class="file-more" type="button" data-file-more aria-label="Actions pour ' + escapeHtml(file.name) + '">⋯</button></div>'
+    ).join("");
+    return '<div class="lib-project" data-lib-project="' + project.id + '">' +
+      '<div class="lib-project-head"><span class="avatar" style="background:#2a2a2a">' + escapeHtml(project.icon || "▣") + '</span>' +
+      '<span class="grow">' + escapeHtml(project.name) + '</span>' +
+      '<span class="muted" style="font-size:13px">' + project.files.length + '</span>' +
+      '<button class="lib-add" type="button" data-file-add="' + project.id + '">+ Ajouter</button></div>' +
+      (rows || '<div class="lib-empty">Aucun fichier. Ajoute-en avec « + Ajouter ».</div>') +
+      '</div>';
+  }).join("") || '<p class="muted" style="padding:0 10px">Aucun projet. Crée un projet pour y ranger des fichiers.</p>';
+  log.innerHTML = '<div class="lib">' +
+    '<div class="lib-head"><h2>Fichiers des projets</h2><span class="muted">' + totalFiles + (totalFiles > 1 ? " fichiers" : " fichier") + '</span></div>' +
+    projectBlocks +
+    '<input id="file-input" type="file" multiple hidden>' +
+    '<div class="lib-head"><h2>Discussions</h2><span class="muted">' + chats.length + '</span></div>' +
+    chatLines + '</div>';
   log.querySelectorAll("[data-chat]").forEach((row) => {
     row.onclick = () => openChat(row.dataset.chat);
     bindMenu(row, (event) => {
@@ -586,6 +675,136 @@ function showLibrary() {
       ]);
     });
   });
+  const input = document.getElementById("file-input");
+  let addTarget = "";
+  log.querySelectorAll("[data-file-add]").forEach((button) => {
+    button.onclick = () => { addTarget = button.dataset.fileAdd; input.value = ""; input.click(); };
+  });
+  input.onchange = async () => {
+    const files = Array.from(input.files || []);
+    if (!files.length || !addTarget) return;
+    const projectId = addTarget;
+    const button = log.querySelector('[data-file-add="' + projectId + '"]');
+    if (button) { button.disabled = true; button.textContent = "Envoi…"; }
+    let added = 0;
+    const problems = [];
+    for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) { problems.push("« " + file.name + " » dépasse 10 Mo."); continue; }
+      try {
+        const content = await readAsBase64(file);
+        const result = await api("/v1/projects/files", {project: projectId, name: file.name, content});
+        if (result.error) problems.push("« " + file.name + " » : " + result.error);
+        else added += 1;
+      } catch (problem) {
+        if (problem.message === "auth") return;
+        problems.push("« " + file.name + " » n'a pas pu être envoyé.");
+      }
+    }
+    libraryFocus = projectId;
+    await showLibrary();
+    if (problems.length) toast(problems[0]);
+    else if (added) toast(added > 1 ? added + " fichiers ajoutés" : "Fichier ajouté");
+  };
+  log.querySelectorAll(".file-row").forEach((row) => {
+    const projectId = row.dataset.fileProject;
+    const name = row.dataset.fileName;
+    row.querySelector("[data-file-open]").onclick = () => openProjectFile(projectId, name);
+    const menu = (event) => {
+      event.preventDefault();
+      showPop(event, fileActions(projectId, name));
+    };
+    row.querySelector("[data-file-more]").onclick = (event) => { event.stopPropagation(); menu(event); };
+    bindMenu(row, menu);
+  });
+  if (libraryFocus) {
+    const block = log.querySelector('[data-lib-project="' + libraryFocus + '"]');
+    libraryFocus = "";
+    if (block) {
+      block.scrollIntoView({block: "start"});
+      block.classList.add("flash");
+      setTimeout(() => block.classList.remove("flash"), 1400);
+    }
+  }
+}
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+function fileActions(projectId, name) {
+  return [
+    {label: "Ouvrir", run: () => openProjectFile(projectId, name)},
+    {label: "Télécharger", run: () => downloadProjectFile(projectId, name)},
+    {label: "Supprimer", run: () => deleteProjectFile(projectId, name)}
+  ];
+}
+function downloadProjectFile(projectId, name) {
+  const link = document.createElement("a");
+  link.href = fileUrl(projectId, name, false);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+async function deleteProjectFile(projectId, name) {
+  if (!confirm("Supprimer « " + name + " » de ce projet ?")) return;
+  try {
+    const result = await api("/v1/projects/files/delete", {project: projectId, name});
+    if (result.error) { toast(result.error); }
+    else toast("« " + name + " » est supprimé");
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    toast("Le fichier n'a pas pu être supprimé.");
+  }
+  libraryFocus = projectId;
+  await showLibrary();
+}
+async function openProjectFile(projectId, name) {
+  closeDrawer();
+  current = null;
+  view = {kind: "file", id: projectId, name};
+  const project = studio.projects.find((item) => item.id === projectId);
+  document.getElementById("title").textContent = name;
+  let file = null;
+  let error = "";
+  try {
+    const data = await api("/v1/projects/files/preview?project=" + encodeURIComponent(projectId) + "&name=" + encodeURIComponent(name));
+    if (data.error) error = data.error;
+    else file = data.file;
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    error = "Le fichier n'a pas pu être ouvert.";
+  }
+  const back = '<button class="ghost" id="file-back" type="button">← Bibliothèque</button>';
+  if (!file) {
+    log.innerHTML = '<div class="lib"><div class="file-view-bar">' + back + '</div><div class="file-note"><p>' + escapeHtml(error || "Ce fichier n'existe plus.") + '</p></div></div>';
+    document.getElementById("file-back").onclick = () => { libraryFocus = projectId; showLibrary(); };
+    return;
+  }
+  let body = "";
+  if (file.kind === "text") {
+    body = '<pre class="file-text">' + escapeHtml(file.text) + '</pre>' + (file.truncated ? '<p class="muted">Aperçu limité au début du fichier. Télécharge-le pour le lire en entier.</p>' : "");
+  } else if (file.kind === "image") {
+    body = '<img class="file-image" alt="' + escapeHtml(file.name) + '" src="' + fileUrl(projectId, name, true) + '">';
+  } else if (file.kind === "pdf") {
+    body = '<iframe class="file-frame" title="' + escapeHtml(file.name) + '" src="' + fileUrl(projectId, name, true) + '"></iframe><p class="muted">Si le PDF ne s’affiche pas ici, ouvre-le dans un onglet.</p>';
+  } else {
+    body = '<div class="file-note"><div style="font-size:34px">' + fileIcon(file) + '</div><p>Pas d’aperçu pour ce type de fichier.</p><p class="muted">Télécharge-le pour l’ouvrir.</p></div>';
+  }
+  const meta = [project ? project.name : "Projet", formatSize(file.size), formatWhen(file.modified)].join(" · ");
+  log.innerHTML = '<div class="lib">' +
+    '<div class="file-view-bar">' + back + '<span class="grow"></span>' +
+    (file.kind === "pdf" ? '<a class="ghost" href="' + fileUrl(projectId, name, true) + '" target="_blank" rel="noopener">Ouvrir dans un onglet</a>' : "") +
+    '<a class="ghost" id="file-download" href="' + fileUrl(projectId, name, false) + '" download="' + escapeHtml(name) + '">Télécharger</a>' +
+    '<button class="ghost" id="file-delete" type="button">Supprimer</button></div>' +
+    '<div style="display:flex;align-items:center;gap:10px;padding:0 4px 10px"><span class="file-icon">' + fileIcon(file) + '</span>' +
+    '<span class="file-lines"><span class="file-name">' + escapeHtml(file.name) + '</span><span class="file-meta">' + escapeHtml(meta) + '</span></span></div>' +
+    body + '</div>';
+  document.getElementById("file-back").onclick = () => { libraryFocus = projectId; showLibrary(); };
+  document.getElementById("file-delete").onclick = () => deleteProjectFile(projectId, name);
 }
 async function openChat(id, query) {
   closeDrawer();
@@ -645,7 +864,7 @@ async function openProject(id) {
   const project = studio.projects.find((item) => item.id === id);
   document.getElementById("title").textContent = project ? project.name : "Projet";
   const chats = studio.chats.filter((chat) => chat.project_id === id);
-  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button></div></div>' +
+  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button></div></div>' +
     chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {
     const bot = visibleBots()[0] || studio.bots[0];
@@ -653,6 +872,7 @@ async function openProject(id) {
     await load();
     await openChat(data.chat.id);
   };
+  document.getElementById("files-in-project").onclick = () => showLibrary(id);
   log.querySelectorAll("[data-chat]").forEach((row) => {
     row.onclick = () => openChat(row.dataset.chat);
     bindMenu(row, (event) => {

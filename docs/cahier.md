@@ -33,7 +33,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Recherche dans le texte des discussions, pas seulement les noms.
 - [x] Renommer un bot, un projet, une discussion, depuis le clic droit.
 - [x] Cacher un bot, et le remettre.
-- [ ] Fichiers d'un projet, visibles dans la bibliothèque.
+- [x] Fichiers d'un projet, visibles dans la bibliothèque.
 - [ ] Les instructions du bot partent vraiment au modèle.
 - [ ] Plusieurs discussions par bot, sans écraser la précédente.
 - [ ] Plusieurs messages envoyés avant la réponse sont traités ensemble.

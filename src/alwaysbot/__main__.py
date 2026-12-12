@@ -17,6 +17,7 @@ from alwaysbot.config import load_env_file
 from alwaysbot.connectors import Connectors, email_from_id_token, exchange_google_code, github_login, google_auth_url
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
+from alwaysbot.project_files import ProjectFiles
 from alwaysbot.projects import Board
 from alwaysbot.provider import ProviderError
 from alwaysbot.studio import Studio
@@ -36,6 +37,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     gate = Gate(users, bot.home / "auth.json")
     studio = Studio(bot.home / "studio.json")
     connectors = Connectors(bot.home / "connectors.json")
+    project_files = ProjectFiles(bot.home / "projects")
     oauth_pending: dict[str, str] = {}
 
     def improve_pending() -> None:
@@ -46,6 +48,16 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 offline.release(item["id"])
                 continue
             offline.finish_improvement(item["id"], cloud)
+
+    def _project_exists(project_id: str) -> bool:
+        return any(item["id"] == project_id for item in studio.view()["projects"])
+
+    def _download_name(name: str) -> str:
+        import unicodedata
+        from urllib.parse import quote
+        plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+        ascii_name = plain.replace('"', "").replace("\\", "") or "fichier"
+        return "attachment; filename=\"" + ascii_name + "\"; filename*=UTF-8''" + quote(name)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, payload: dict, content_type: str = "application/json; charset=utf-8", headers: dict | None = None) -> None:
@@ -175,6 +187,52 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/offline":
                 self._send(200, offline.state())
                 return
+            if path == "/v1/library/files":
+                library = []
+                for project in studio.view()["projects"]:
+                    library.append({"id": project["id"], "name": project["name"], "icon": project.get("icon") or "▣", "files": project_files.list(project["id"])})
+                self._send(200, {"projects": library})
+                return
+            if path == "/v1/projects/files":
+                params = parse_qs(query)
+                project_id = (params.get("project") or [""])[0]
+                if not _project_exists(project_id):
+                    self._send(404, {"error": "Ce projet n'existe plus."})
+                    return
+                self._send(200, {"files": project_files.list(project_id)})
+                return
+            if path == "/v1/projects/files/preview":
+                params = parse_qs(query)
+                project_id = (params.get("project") or [""])[0]
+                name = (params.get("name") or [""])[0]
+                try:
+                    if not _project_exists(project_id):
+                        raise LookupError("Ce projet n'existe plus.")
+                    self._send(200, {"file": project_files.preview(project_id, name)})
+                except (LookupError, ValueError) as exc:
+                    self._send(404, {"error": str(exc)})
+                return
+            if path == "/v1/projects/files/download":
+                params = parse_qs(query)
+                project_id = (params.get("project") or [""])[0]
+                name = (params.get("name") or [""])[0]
+                inline = (params.get("inline") or [""])[0] == "1"
+                try:
+                    if not _project_exists(project_id):
+                        raise LookupError("Ce projet n'existe plus.")
+                    target = project_files.path(project_id, name)
+                except (LookupError, ValueError) as exc:
+                    self._send(404, {"error": str(exc)})
+                    return
+                mime = project_files._info(target)["type"]
+                # Only images and PDFs open in the browser; anything else is downloaded, never run as a page.
+                if inline and (mime in {"image/png", "image/jpeg", "image/gif", "image/webp"} or mime == "application/pdf"):
+                    disposition = _download_name(target.name).replace("attachment;", "inline;", 1)
+                else:
+                    disposition = _download_name(target.name)
+                    mime = "application/octet-stream"
+                self._send(200, target.read_bytes(), mime, {"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff"})
+                return
             self._send(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
@@ -227,6 +285,33 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(404, {"error": str(exc)})
                         return
                     self._send(200, {"bot": bot})
+                    return
+                if path == "/v1/projects/files":
+                    project_id = str(body.get("project") or "")
+                    if not _project_exists(project_id):
+                        self._send(404, {"error": "Ce projet n'existe plus."})
+                        return
+                    try:
+                        saved = project_files.save_base64(project_id, str(body.get("name") or ""), str(body.get("content") or ""))
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"file": saved})
+                    return
+                if path == "/v1/projects/files/delete":
+                    project_id = str(body.get("project") or "")
+                    if not _project_exists(project_id):
+                        self._send(404, {"error": "Ce projet n'existe plus."})
+                        return
+                    try:
+                        project_files.delete(project_id, str(body.get("name") or ""))
+                    except (LookupError, ValueError) as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"ok": True})
                     return
                 if path == "/v1/items/pin":
                     studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
