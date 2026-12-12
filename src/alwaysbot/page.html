@@ -25,6 +25,7 @@
   .scroll { overflow: auto; flex: 1; padding: 4px 8px 12px; }
   .row, .new { width: 100%; text-align: left; background: transparent; border: 0; border-radius: 10px; padding: 9px 10px; display: flex; align-items: center; gap: 10px; }
   .new { color: #eee; margin-bottom: 8px; }
+  .ghost { background: #222; border: 0; border-radius: 999px; padding: 8px 12px; }
   .section { color: #8d8d8d; font-size: 13px; padding: 14px 10px 6px; }
   .avatar { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 12px; flex: none; }
   .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -154,6 +155,7 @@ function paintSide() {
   document.getElementById("side").innerHTML =
     '<button class="new" id="new-chat" type="button">+ Nouvelle discussion</button>' +
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
+    '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
@@ -165,6 +167,7 @@ function paintSide() {
     }).join("") : "");
   document.getElementById("new-chat").onclick = () => openNewChat();
   document.getElementById("open-library").onclick = showLibrary;
+  document.getElementById("open-connectors").onclick = showConnectors;
   document.getElementById("new-bot").onclick = () => openCreate("bot");
   document.getElementById("new-project").onclick = () => openCreate("project");
   document.querySelectorAll("[data-bot]").forEach((row) => { row.onclick = (event) => { if (event.target.dataset.pin) return; openBot(row.dataset.bot); }; });
@@ -214,6 +217,38 @@ function paintSide() {
 function showEmpty(title, note) {
   document.getElementById("title").textContent = title;
   log.innerHTML = '<div class="empty"><div><h1>' + title + '</h1><p class="muted">' + note + '</p></div></div>';
+}
+async function showConnectors() {
+  closeDrawer();
+  current = null;
+  document.getElementById("title").textContent = "Connecteurs";
+  const data = await api("/v1/connectors");
+  log.innerHTML = '<div style="max-width:760px;margin:0 auto;display:grid;gap:10px">' +
+    (data.connectors || []).map((item) =>
+      '<div class="row" style="background:#141414">' +
+      '<span class="avatar" style="background:#222">' + item.icon + '</span>' +
+      '<span class="grow">' + item.name + '<br><span class="muted">' + (item.connected ? "Connecté" : item.hint) + '</span></span>' +
+      (item.ready ? '<button class="ghost" data-connect="' + item.id + '" type="button">' + (item.connected ? "Changer" : "Connecter") + '</button>' : '<span class="muted">Bientôt</span>') +
+      (item.connected ? '<button class="ghost" data-off="' + item.id + '" type="button">Retirer</button>' : '') +
+      '</div>'
+    ).join("") + '</div>';
+  log.querySelectorAll("[data-connect]").forEach((button) => {
+    button.onclick = async () => {
+      const secret = prompt(button.dataset.connect === "gmail" ? "Mot de passe d'application Gmail" : "Jeton GitHub");
+      if (!secret) return;
+      const email = button.dataset.connect === "gmail" ? prompt("Adresse Gmail", "annaoptimusgg@gmail.com") : "";
+      const result = await api("/v1/connectors/connect", {id: button.dataset.connect, email, secret});
+      if (result.error) alert(result.error);
+      else if (result.detail) alert(result.detail.join("\n"));
+      showConnectors();
+    };
+  });
+  log.querySelectorAll("[data-off]").forEach((button) => {
+    button.onclick = async () => {
+      await api("/v1/connectors/disconnect", {id: button.dataset.off});
+      showConnectors();
+    };
+  });
 }
 function showLibrary() {
   closeDrawer();

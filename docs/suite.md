@@ -2,7 +2,7 @@
 
 On ne réexplique pas le projet. On prend la première ligne non faite, on la code, on la teste, on la pousse, on la coche.
 
-Déjà là : discussion, bots avec icône et couleur, projets, épingler, monter, mémoire courte par bot, clic droit, non-lu, dossier séparé par agent. Le Linux complet de chaque agent attend Ubuntu.
+Déjà là : discussion, bots avec icône et couleur, projets, épingler, monter, mémoire courte par bot, clic droit, non-lu, dossier séparé par agent. Connecteurs : Gmail et GitHub se branchent vraiment. Agenda, Drive et Slack sont affichés, pas encore branchés. Le Linux complet de chaque agent attend Ubuntu.
 
 ## Ordre
 

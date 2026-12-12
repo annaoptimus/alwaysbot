@@ -13,6 +13,7 @@ from pathlib import Path
 from alwaysbot.auth import Gate, identity_email
 from alwaysbot.bot import Bot
 from alwaysbot.config import load_env_file
+from alwaysbot.connectors import Connectors, github_login, gmail_subjects
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.projects import Board
@@ -33,6 +34,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     users = Path(__file__).resolve().parents[2] / "configs" / "users.json"
     gate = Gate(users, bot.home / "auth.json")
     studio = Studio(bot.home / "studio.json")
+    connectors = Connectors(bot.home / "connectors.json")
 
     def improve_pending() -> None:
         for item in offline.take_to_improve():
@@ -107,6 +109,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/studio":
                 self._send(200, studio.view())
                 return
+            if path == "/v1/connectors":
+                self._send(200, {"connectors": connectors.catalog()})
+                return
             if path == "/v1/chats":
                 chat_id = ""
                 for part in query.split("&"):
@@ -170,6 +175,28 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if path == "/v1/chats/unread":
                     studio.mark_unread(str(body.get("id") or ""))
                     self._send(200, {"ok": True})
+                    return
+                if path == "/v1/connectors/disconnect":
+                    connectors.disconnect(str(body.get("id") or ""))
+                    self._send(200, {"connectors": connectors.catalog()})
+                    return
+                if path == "/v1/connectors/connect":
+                    service = str(body.get("id") or "")
+                    try:
+                        if service == "gmail":
+                            subjects = gmail_subjects(str(body.get("email") or ""), str(body.get("secret") or ""))
+                            connectors.save(service, {"email": body.get("email") or "", "password": body.get("secret") or ""})
+                            self._send(200, {"ok": True, "detail": subjects, "connectors": connectors.catalog()})
+                            return
+                        if service == "github":
+                            login = github_login(str(body.get("secret") or ""))
+                            connectors.save(service, {"token": body.get("secret") or ""})
+                            self._send(200, {"ok": True, "detail": [login], "connectors": connectors.catalog()})
+                            return
+                    except Exception as exc:
+                        self._send(400, {"error": "Connexion refusée. " + type(exc).__name__})
+                        return
+                    self._send(400, {"error": "Ce connecteur n'est pas encore disponible."})
                     return
                 if path == "/v1/chats":
                     self._send(200, {"chat": studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))})
