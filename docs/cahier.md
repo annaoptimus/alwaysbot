@@ -55,7 +55,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Hors ligne : demander avant d'envoyer, répondre seulement ici, ou répondre ici puis améliorer au retour en disant ce qui a changé.
 - [x] Rôles Owner, Manager, Collaborator. Le manager invite. Personne ne rejette l'owner.
 - [x] Routines : heure, jour, et déclencheur. Historique de chaque passage.
-- [ ] Le bot code dans son dossier : lire, modifier, lancer une commande, comme Claude Code.
+- [x] Le bot code dans son dossier : lire, modifier, lancer une commande, comme Claude Code.
 - [ ] Skills : finance, comptabilité, e-commerce, dropshipping, et construction d'un système du genre d'Odoo.
 - [ ] Mémoire en graphe, qu'on peut voir.
 - [ ] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.

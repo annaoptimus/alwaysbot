@@ -194,7 +194,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if studio.chat_paused(chat_id):
                 studio.unclaim(chat_id)  # paused while answering: this reply is not written
                 return
-            if studio.finish_batch(chat_id, len(texts), reply, getattr(reply, "model", "")):
+            if studio.finish_batch(chat_id, len(texts), reply, getattr(reply, "model", ""), steps=getattr(reply, "steps", None)):
                 inbox.touch(chat_id, texts[-1][:80], int(time.time()))
                 improve_pending()
                 return
@@ -228,7 +228,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     if studio.bot_paused(str(job.get("bot_id") or "")):
                         studio.room_hold(project_id, root_id, job)  # paused while answering: not written
                         continue
-                    studio.room_answer(project_id, root_id, job, str(reply), getattr(reply, "model", ""))
+                    studio.room_answer(project_id, root_id, job, str(reply), getattr(reply, "model", ""),
+                                       steps=getattr(reply, "steps", None))
                 except Exception as exc:  # the mention stays visible, with what went wrong
                     if studio.bot_paused(str(job.get("bot_id") or "")):
                         studio.room_hold(project_id, root_id, job)
@@ -302,7 +303,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if studio.bot_paused(bot_id):
                     return routines.finish_run(run["id"], "paused", error="Le bot a été mis en pause pendant le passage : le résultat n'a pas été écrit.", chat_id=chat_id) or run
                 as_draft = studio.send_mode(OWNER) == "draft"
-                studio.post_routine(chat_id, prompt, str(reply), getattr(reply, "model", ""), draft=as_draft)
+                studio.post_routine(chat_id, prompt, str(reply), getattr(reply, "model", ""), draft=as_draft,
+                                    steps=getattr(reply, "steps", None))
                 if not as_draft:
                     inbox.touch(chat_id, ("Routine · " + str(reply))[:80], int(time.time()))
                 return routines.finish_run(run["id"], "draft" if as_draft else "ok", result=str(reply), chat_id=chat_id,
@@ -1209,7 +1211,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     improve_pending()
                     if chat_id:
                         studio.add_message(chat_id, "user", text)
-                        studio.add_message(chat_id, "assistant", reply, getattr(reply, "model", ""))
+                        studio.add_message(chat_id, "assistant", reply, getattr(reply, "model", ""), steps=getattr(reply, "steps", None))
                     self._send(200, {"reply": reply, "model": getattr(reply, "model", ""), "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":

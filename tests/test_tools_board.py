@@ -21,7 +21,7 @@ class WorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             execute("write_file", {"path": "note.txt", "content": "bonjour"}, root)
-            self.assertEqual(execute("read_file", {"path": "note.txt"}, root), "bonjour")
+            self.assertEqual(execute("read_file", {"path": "note.txt"}, root), "1\tbonjour")  # line numbers, like Claude Code
             listing = execute("list_dir", {"path": "."}, root)
             self.assertIn("note.txt", listing)
 

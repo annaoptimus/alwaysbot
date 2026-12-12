@@ -38,6 +38,7 @@ Details: `docs/operations.md`.
 - Per-bot memory (readable / editable)
 - Multiple threads with full history
 - Group rooms and bot-to-bot delegation
+- Coding in its own folder, like Claude Code: list, read (line numbers), search, edit an exact snippet, write, run commands; steps shown under the reply
 - Domain skills: coding, finance, accounting, e-commerce, dropshipping, ERP
 - Templates, inheritance, and transfer with or without private data
 

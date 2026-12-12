@@ -916,11 +916,11 @@ class Studio:
                 self._write(data)
         return result
 
-    def add_message(self, chat_id: str, role: str, text: str, model: str = "") -> None:
+    def add_message(self, chat_id: str, role: str, text: str, model: str = "", steps=None) -> None:
         with self.lock:
-            self._add_message(chat_id, role, text, model)
+            self._add_message(chat_id, role, text, model, steps)
 
-    def _add_message(self, chat_id: str, role: str, text: str, model: str = "") -> None:
+    def _add_message(self, chat_id: str, role: str, text: str, model: str = "", steps=None) -> None:
         data = self._read()
         for chat in data["chats"]:
             if chat["id"] != chat_id:
@@ -928,6 +928,8 @@ class Studio:
             message = {"role": role, "text": text}
             if role == "assistant" and model:
                 message["model"] = model
+            if role == "assistant" and steps:
+                message["steps"] = [dict(s) for s in steps]
             chat["messages"].append(message)
             chat["updated_at"] = int(time.time())
             if not chat["title"] and role == "user":
@@ -1037,7 +1039,7 @@ class Studio:
             ]
             return history, [str(m.get("text", "")) for m in pending]
 
-    def finish_batch(self, chat_id: str, count: int, reply: str, model: str = "") -> bool:
+    def finish_batch(self, chat_id: str, count: int, reply: str, model: str = "", steps=None) -> bool:
         """Write the single reply if no new message arrived since the batch was read.
 
         Returns True when the reply was written, False when newer messages joined the batch.
@@ -1061,6 +1063,8 @@ class Studio:
                 message = {"role": "assistant", "text": reply}
                 if model:
                     message["model"] = model
+                if steps:
+                    message["steps"] = [dict(s) for s in steps]
                 chat["messages"].append(message)
                 chat["updated_at"] = int(time.time())
                 chat["unread"] = True
@@ -1368,6 +1372,8 @@ class Studio:
                         item["model"] = reply["model"]
                     if reply.get("error"):
                         item["error"] = True
+                    if reply.get("steps"):
+                        item["steps"] = [dict(s) for s in reply["steps"]]
                 elif reply.get("kind") == "note":
                     item = {
                         "id": reply["id"],
@@ -1587,7 +1593,8 @@ class Studio:
             question = opening if ask is root else opening + "\n\nDans le fil, " + who(ask) + " : " + ask.get("text", "")
             return "\n\n".join(brief), history, "Fil à répondre :\n" + question
 
-    def room_answer(self, project_id: str, root_id: str, job: dict, text: str, model: str = "", error: bool = False) -> None:
+    def room_answer(self, project_id: str, root_id: str, job: dict, text: str, model: str = "", error: bool = False,
+                    steps=None) -> None:
         with self.lock:
             data = self._read()
             room = (data.get("rooms") or {}).get(project_id)
@@ -1609,6 +1616,8 @@ class Studio:
                 reply["model"] = model
             if error:
                 reply["error"] = True
+            if steps and not error:
+                reply["steps"] = [dict(s) for s in steps]
             root.setdefault("thread", []).append(reply)
             if job.get("from"):
                 reply["handoff_from"] = job["from"]
@@ -1735,7 +1744,7 @@ class Studio:
             self._write(data)
             return chat["id"]
 
-    def post_routine(self, chat_id: str, text: str, reply: str, model: str = "", draft: bool = False,
+    def post_routine(self, chat_id: str, text: str, reply: str, model: str = "", draft: bool = False, steps=None,
                      error: bool = False) -> None:
         """Write one passage of a routine in its discussion.
 
@@ -1760,6 +1769,8 @@ class Studio:
                 message["model"] = model
             if error:
                 message["routine_error"] = True
+            if steps and not error:
+                message["steps"] = [dict(s) for s in steps]
             chat["messages"].append(message)
             chat["updated_at"] = int(time.time())
             chat["unread"] = True

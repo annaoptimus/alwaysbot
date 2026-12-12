@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import threading
 from pathlib import Path
 
@@ -10,22 +11,35 @@ from alwaysbot.config import load_config, route_targets
 from alwaysbot.memory import Memory
 from alwaysbot.provider import complete, model_label, start_meter, take_meter
 from alwaysbot.linux_env import LinuxEnvs
-from alwaysbot.tools import TOOL_SPECS, execute
+from alwaysbot.tools import MAX_STEPS, TOOL_SPECS, describe_step, execute
+
+TOOL_GUIDE = """Tu peux coder dans ton propre dossier, comme un assistant de code. Outils, uniquement dans ton dossier :
+- list_dir(path) : lister un dossier.
+- read_file(path, start_line, end_line) : lire un fichier, avec les numéros de ligne.
+- search_files(query, path, glob) : chercher un texte ou une expression régulière dans les fichiers.
+- edit_file(path, old_text, new_text, replace_all) : modifier un fichier en remplaçant un texte exact. old_text doit apparaître une seule fois.
+- write_file(path, content) : créer un fichier ou le remplacer en entier.
+- run_command(command, timeout_s) : lancer une commande shell dans ton dossier (tests, scripts…). Le code de sortie est renvoyé.
+- remember(text) : retenir un fait.
+Pour coder : regarde d'abord les fichiers (list_dir, search_files, read_file), modifie avec edit_file plutôt que de réécrire tout le fichier, puis vérifie avec run_command (par exemple lancer les tests). Si un outil renvoie « error », corrige et réessaie. Ne sors jamais de ton dossier. Quand c'est fini, réponds brièvement : ce que tu as fait, les fichiers touchés, et le résultat des commandes.
+Utilise les outils quand il faut lire, modifier, lancer une commande, ou retenir un fait. Sinon réponds directement."""
+
+MAX_TOOL_ROUNDS = 24
+OLD_TOOL_GUIDES_PREFIX = "Outils disponibles, uniquement dans ton dossier de travail"
+
 
 class Reply(str):
     """The reply text, with the name of the model that wrote it (empty when unknown)."""
 
     model = ""
     usage = None
+    steps: list = []
 
     def __new__(cls, text: str, model: str = ""):
         reply = super().__new__(cls, text)
         reply.model = model or ""
+        reply.steps = []
         return reply
-
-
-TOOL_GUIDE = """Outils disponibles, uniquement dans ton dossier de travail : list_dir, read_file, write_file, run_command, remember.
-Utilise-les quand il faut lire, écrire, lancer une commande, ou retenir un fait. Sinon réponds directement."""
 
 
 class Bot:
@@ -41,7 +55,10 @@ class Bot:
         if instructions and not system_path.read_text(encoding="utf-8").strip():
             self.memory.write_stable("system.md", instructions)
         tools_path = self.memory.root / "tools.md"
-        if not tools_path.read_text(encoding="utf-8").strip():
+        stored = tools_path.read_text(encoding="utf-8").strip()
+        # The guide is also sent in the system prompt on every message (see _context), so older
+        # installs learn the new tools even when tools.md was written by an earlier version.
+        if not stored or stored.startswith(OLD_TOOL_GUIDES_PREFIX):
             self.memory.write_stable("tools.md", TOOL_GUIDE)
         self._post = post
         # Un Linux séparé par agent : each studio bot runs its commands in its own Linux, on Ubuntu.
@@ -60,11 +77,44 @@ class Bot:
             messages.insert(0, {"role": "system", "content": brief})
         return messages
 
+    def _with_guide(self, messages: list[dict]) -> list[dict]:
+        """Send the current tool guide every time, unless tools.md already carries it."""
+        if messages and messages[0].get("role") == "system":
+            if TOOL_GUIDE in messages[0]["content"]:
+                return messages
+            messages[0] = {"role": "system", "content": messages[0]["content"] + "\n\n" + TOOL_GUIDE}
+        else:
+            messages.insert(0, {"role": "system", "content": TOOL_GUIDE})
+        return messages
+
     def _context(self, text: str, history: list[dict] | None) -> list[dict]:
         """The messages sent to the model. With a history, only that discussion's turns are used."""
         if history is None:
-            return self.memory.messages(text)
-        return self.memory.messages(text, turns=history)
+            messages = self.memory.messages(text)
+        else:
+            messages = self.memory.messages(text, turns=history)
+        return self._with_guide(messages)
+
+    def folder_of(self, agent_id: str) -> tuple[Path, bool]:
+        """Where this reply's tools work, and whether commands run in the agent's separate Linux.
+
+        A studio bot always works in its own folder, agents/<id>/linux: the folder its separate
+        Linux mounts on /workspace, so the files are the same with or without the separate Linux.
+        Without a studio bot (command line, older calls), the shared bots/<name>/workspace stays.
+        """
+        agent = str(agent_id or "")
+        if not agent:
+            return self.workspace, False
+        try:
+            folder = self.linux.linux_dir(agent)
+            folder.mkdir(parents=True, exist_ok=True)
+        except (OSError, ValueError):
+            return self.workspace, False
+        try:
+            ok, _reason = self.linux.probe()
+        except OSError:
+            ok = False
+        return folder, bool(ok)
 
     def _linux_agent(self) -> str:
         """The studio bot whose own Linux is used for this reply, or '' for the shared workspace."""
@@ -102,14 +152,26 @@ class Bot:
         messages = self._with_brief(self._context(text, history), brief)
         reply = ""
         used: dict | None = None
-        for _ in range(6):
+        steps: list[dict] = []
+        agent_id = getattr(self._agent, "id", "")
+        for round_index in range(MAX_TOOL_ROUNDS):
             kwargs = {"tools": TOOL_SPECS}
             if self._post is not None:
                 kwargs["post"] = self._post
+            if round_index == MAX_TOOL_ROUNDS - 1 and steps:
+                # Last round: no more tools, the model sums up what it did.
+                kwargs["tools"] = None
+                messages.append({
+                    "role": "user",
+                    "content": "Limite d'outils atteinte. N'appelle plus d'outil : résume ce que tu as fait, "
+                               "ce qui marche et ce qui reste à faire.",
+                })
             message, used = complete(route_targets(self.config), messages, **kwargs)
             tool_calls = message.get("tool_calls") or []
-            if not tool_calls:
+            if not tool_calls or kwargs["tools"] is None:
                 reply = message.get("content") or ""
+                if not reply and steps:
+                    reply = "J'ai utilisé mes outils, voici ce que j'ai fait (voir les étapes)."
                 break
             messages.append(message)
             for call in tool_calls:
@@ -123,15 +185,11 @@ class Bot:
                         args = {}
                 else:
                     args = raw_args
-                agent = self._linux_agent()
-                if agent:
-                    self.linux.prepare(agent)
-                    result = execute(
-                        name, args, self.linux.linux_dir(agent), self.memory,
-                        runner=lambda command, agent=agent: self.linux.run(agent, command),
-                    )
-                else:
-                    result = execute(name, args, self.workspace, self.memory)
+                if not isinstance(args, dict):
+                    args = {}
+                started = time.monotonic()
+                result = self._run_tool(name, args, agent_id)
+                steps.append(describe_step(name, args, result, time.monotonic() - started))
                 messages.append(
                     {
                         "role": "tool",
@@ -141,11 +199,29 @@ class Bot:
                 )
         else:
             reply = reply or "trop d'outils, je m'arrête"
+        if not reply and steps:
+            reply = "Limite d'outils atteinte. Voici ce que j'ai fait (voir les étapes)."
         reply = Reply(reply, model_label(used))
+        reply.steps = steps[:MAX_STEPS]
         if history is None:
             self.memory.add_turn("user", text)
             self.memory.add_turn("assistant", reply)
         return reply
+
+    def _run_tool(self, name: str, args: dict, agent_id: str) -> str:
+        """Run one tool in the bot's own folder. A tool error is returned to the model, never raised."""
+        try:
+            folder, separate = self.folder_of(agent_id)
+            runner = None
+            if separate:
+                # Commands stay inside the agent's own Linux: never the host shell in that case.
+                self.linux.prepare(agent_id)
+                runner = lambda command, timeout=None, agent=agent_id: (
+                    self.linux.run(agent, command, timeout=timeout) if timeout else self.linux.run(agent, command)
+                )
+            return str(execute(name, args, folder, self.memory, runner=runner))
+        except Exception as exc:  # the reply goes on, the model sees what went wrong
+            return "error: " + (str(exc) or exc.__class__.__name__)
 
     def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
         """Answer without the online model, from memory on this device."""

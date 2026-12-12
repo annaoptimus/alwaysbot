@@ -94,6 +94,36 @@
   .bubble.thinking .dots i:nth-child(3) { animation-delay: .4s; }
   @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
   /* The model that wrote a reply, small and muted under it. */
+  /* Le bot code dans son dossier : étapes (fichiers lus, modifiés, commandes) sous la réponse. */
+  .tool-steps { max-width: 760px; margin: -6px auto 14px; display: flex; flex-direction: column; gap: 4px; }
+  .bubble:has(+ .tool-steps) { margin-bottom: 8px; }
+  .tool-steps + .model-used { margin-top: -10px; }
+  .tool-step { border: 1px solid #262626; border-radius: 10px; background: #0e0e0e; font-size: 13px; overflow: hidden; }
+  .tool-step > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: #bdbdbd; min-width: 0; user-select: none; }
+  .tool-step > summary::-webkit-details-marker { display: none; }
+  .tool-step > summary:hover { background: #151515; }
+  .tool-step .ts-ico { flex: none; width: 18px; text-align: center; font-size: 13px; }
+  .tool-step .ts-title { flex: none; color: #e6e6e6; font-weight: 500; }
+  .tool-step .ts-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #a9c7ff; font-size: 12.5px; }
+  .tool-step .ts-sum { flex: none; margin-left: auto; color: #8a8a8a; font-size: 12px; white-space: nowrap; }
+  .tool-step .ts-exit { flex: none; border-radius: 6px; padding: 0 6px; font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #16301f; color: #7fdc9a; }
+  .tool-step .ts-exit.bad { background: #3a1a17; color: #ff9b8a; }
+  .tool-step.bad .ts-title { color: #ffb3a6; }
+  .tool-step .ts-caret { flex: none; color: #666; font-size: 11px; transition: transform .15s; }
+  .tool-step[open] .ts-caret { transform: rotate(90deg); }
+  .tool-step .ts-sum + .ts-caret, .tool-step .ts-exit + .ts-caret { margin-left: 0; }
+  .tool-step .ts-target + .ts-caret { margin-left: auto; }
+  .tool-step pre { margin: 0; padding: 8px 10px; border-top: 1px solid #222; background: #080808; color: #cfcfcf; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+  .tool-step pre .dl { color: #ff9b8a; }
+  .tool-step pre .al { color: #7fdc9a; }
+  .tool-more { align-self: flex-start; background: none; border: 1px solid #2c2c2c; color: #a0a0a0; border-radius: 999px; padding: 3px 11px; font-size: 12px; cursor: pointer; }
+  .tool-more:hover { color: #fff; border-color: #444; }
+  .room-body .tool-steps { margin: 6px 0 2px; max-width: 100%; }
+  @media (max-width: 560px) {
+    .tool-step > summary { flex-wrap: wrap; row-gap: 2px; padding: 6px 9px; }
+    .tool-step .ts-target { flex: 1 1 0; }
+    .tool-step .ts-sum { font-size: 11.5px; }
+  }
   .model-used { max-width: 760px; margin: -9px auto 14px; padding-left: 2px; color: #7d7d7d; font-size: 12px; line-height: 1.3; letter-spacing: .01em; }
   .bubble:has(+ .model-used) { margin-bottom: 3px; }
   .bubble.reply-error { color: #ff9b8a; font-size: 14px; }
@@ -1904,6 +1934,61 @@ async function openProject(id) {
     });
   });
 }
+const stepsOpen = new Set();
+const stepsAll = new Set();
+const STEP_ICONS = {list_dir: "📁", read_file: "📄", search_files: "🔎", edit_file: "✏️", write_file: "📝", run_command: "❯", remember: "🧠"};
+function stepKey(step, index) { return index + ":" + (step.tool || "") + ":" + (step.target || ""); }
+function stepHtml(step, index, group) {
+  const ok = step.ok !== false;
+  const hasOut = !!(step.output && String(step.output).trim());
+  const key = group + "|" + stepKey(step, index);
+  const open = hasOut && stepsOpen.has(key);
+  let tail = "";
+  if (step.tool === "run_command" && typeof step.exit === "number") tail = '<span class="ts-exit' + (step.exit === 0 ? "" : " bad") + '">exit ' + step.exit + "</span>";
+  else if (!ok) tail = '<span class="ts-exit bad">échec</span>';
+  if (step.summary) tail += '<span class="ts-sum">' + escapeHtml(step.summary) + "</span>";
+  if (step.seconds && step.tool === "run_command" && step.seconds >= 1) tail += '<span class="ts-sum">' + escapeHtml(String(step.seconds).replace(".", ",")) + " s</span>";
+  let out = "";
+  if (hasOut) {
+    const text = String(step.output);
+    out = "<pre>" + (step.tool === "edit_file"
+      ? text.split("\n").map((line) => '<span class="' + (line.startsWith("- ") ? "dl" : line.startsWith("+ ") ? "al" : "") + '">' + escapeHtml(line) + "</span>").join("\n")
+      : escapeHtml(text)) + "</pre>";
+  }
+  return '<details class="tool-step' + (ok ? "" : " bad") + '" data-step="' + escapeHtml(key) + '"' + (open ? " open" : "") + ">" +
+    '<summary><span class="ts-ico">' + (STEP_ICONS[step.tool] || "⚙") + '</span><span class="ts-title">' + escapeHtml(step.title || step.tool || "Étape") + "</span>" +
+    (step.target ? '<span class="ts-target" title="' + escapeHtml(step.target) + '">' + (step.tool === "run_command" ? "$ " : "") + escapeHtml(step.target) + "</span>" : "") +
+    tail + (hasOut ? '<span class="ts-caret">▶</span>' : "") + "</summary>" + out + "</details>";
+}
+function stepsHtml(steps, group) {
+  const list = Array.isArray(steps) ? steps : [];
+  if (!list.length) return "";
+  const LIMIT = 6;
+  const shown = stepsAll.has(group) || list.length <= LIMIT + 1 ? list.length : LIMIT;
+  let html = list.slice(0, shown).map((step, i) => stepHtml(step, i, group)).join("");
+  if (shown < list.length) html += '<button type="button" class="tool-more" data-steps-more="' + escapeHtml(group) + '">Voir les ' + (list.length - shown) + " autres étapes</button>";
+  return html;
+}
+function bindSteps(box) {
+  box.querySelectorAll("details.tool-step").forEach((details) => {
+    details.addEventListener("toggle", () => {
+      const key = details.dataset.step;
+      if (details.open) stepsOpen.add(key); else stepsOpen.delete(key);
+    });
+  });
+  box.querySelectorAll("[data-steps-more]").forEach((button) => {
+    button.onclick = () => { stepsAll.add(button.dataset.stepsMore); const fresh = stepsBox(JSON.parse(box.dataset.steps), box.dataset.group); box.replaceWith(fresh); };
+  });
+}
+function stepsBox(steps, group) {
+  const box = document.createElement("div");
+  box.className = "tool-steps";
+  box.dataset.group = group;
+  box.dataset.steps = JSON.stringify(steps);
+  box.innerHTML = stepsHtml(steps, group);
+  bindSteps(box);
+  return box;
+}
 function addLine(role, text, waiting, model, message) {
   const empty = log.querySelector(".empty");
   if (empty) empty.remove();
@@ -1914,6 +1999,10 @@ function addLine(role, text, waiting, model, message) {
   if (hitQuery) div.innerHTML = highlight(text, hitQuery);
   else div.textContent = text;
   log.appendChild(div);
+  if (role !== "user" && Array.isArray(extra.steps) && extra.steps.length) {
+    const group = (current || "chat") + ":" + log.querySelectorAll(".bubble").length;
+    log.appendChild(stepsBox(extra.steps, group));
+  }
   if (extra.held) {
     const note = document.createElement("div");
     note.className = "held-note";
@@ -1976,7 +2065,7 @@ function queueOf(chat) {
 }
 function printOf(chat) {
   const queue = queueOf(chat);
-  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || "", m.held ? 1 : 0, m.improve || "", m.device ? 1 : 0]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id), chat.draft || ""]);
+  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || "", m.held ? 1 : 0, m.improve || "", m.device ? 1 : 0, m.steps ? m.steps.length : 0]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id), chat.draft || ""]);
 }
 function paintQueue(chat) {
   log.querySelectorAll(".queue-note").forEach((node) => node.remove());
@@ -2211,6 +2300,7 @@ function roomEntryHtml(item, agents) {
     (item.kind === "agent" && item.handoff_from ? '<span class="kind handoff" title="Appelé par ' + escapeHtml(item.handoff_from) + ' dans sa réponse">↪ appelé par ' + escapeHtml(item.handoff_from) + "</span>" : "") +
     '<span class="when">' + escapeHtml(roomTime(item.at)) + "</span></div>" +
     '<div class="room-text' + (item.error ? " err" : "") + '">' + mentionHtml(item.text, agents) + "</div>" +
+    (item.kind === "agent" && Array.isArray(item.steps) && item.steps.length ? '<div class="tool-steps" data-room-steps="' + escapeHtml(item.id || "") + '">' + stepsHtml(item.steps, "room:" + (item.id || "")) + "</div>" : "") +
     (item.kind === "agent" && item.model && !item.error ? '<div class="room-model" title="Modèle qui a répondu : ' + escapeHtml(item.model) + '">' + escapeHtml(item.model) + "</div>" : "") +
     "</div></div>";
 }
@@ -2249,6 +2339,17 @@ function paintRoom(data) {
   log.innerHTML = '<div class="room">' + intro +
     (data.messages.length ? data.messages.map((message) => roomMessageHtml(message, agents)).join("") : '<div class="room-intro">Aucun message pour l’instant. Écris le premier.</div>') +
     "</div>";
+  log.querySelectorAll("[data-room-steps]").forEach((box) => {
+    box.querySelectorAll("details.tool-step").forEach((details) => {
+      details.addEventListener("toggle", () => {
+        const key = details.dataset.step;
+        if (details.open) stepsOpen.add(key); else stepsOpen.delete(key);
+      });
+    });
+    box.querySelectorAll("[data-steps-more]").forEach((button) => {
+      button.onclick = () => { stepsAll.add(button.dataset.stepsMore); if (room) paintRoom(room); };
+    });
+  });
   log.querySelectorAll("[data-reply]").forEach((button) => {
     button.onclick = () => {
       roomReplyTo = button.dataset.reply;
