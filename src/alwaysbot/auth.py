@@ -66,6 +66,12 @@ class Gate:
         self.sessions[token] = user["email"].lower()
         return token, ""
 
+    def open_as(self, email: str) -> str:
+        """Open a session for an email that an invitation has allowed in."""
+        token = secrets.token_urlsafe(32)
+        self.sessions[token] = email.strip().lower()
+        return token
+
     def email_for(self, token: str) -> str | None:
         return self.sessions.get(token)
 

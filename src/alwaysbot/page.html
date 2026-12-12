@@ -850,11 +850,12 @@ function paintShare(error) {
   if (!project) { document.getElementById("share").className = ""; return; }
   const owner = project.mine === "owner";
   box.innerHTML = '<h1>' + escapeHtml((project.icon || "▣") + " " + project.name) + '</h1>' +
-    '<p class="muted" style="margin:0">Chaque membre a sa propre conversation, que les autres ne voient pas. Le bot connaît la mémoire commune du projet. Une invitation reste dans l’app, rien n’est envoyé.</p>' +
+    '<p class="muted" style="margin:0">Chaque membre a sa propre conversation, que les autres ne voient pas. Le bot connaît la mémoire commune du projet. Rien n’est envoyé : un email invité entre avec sa connexion Tailscale, un nom invité entre par son lien, à copier et à donner à la personne.</p>' +
     '<h2>Membres</h2>' +
     (project.members || []).map((member) =>
       '<div class="member"><span class="grow">' + escapeHtml(member.id === studio.me ? member.name + " (moi)" : member.name) + '</span>' +
       '<span class="tag">' + memberLabel(member) + '</span>' +
+      (owner && member.invite_token ? '<button type="button" data-copy-invite="' + escapeHtml(member.invite_token) + '">Copier le lien</button>' : "") +
       (owner && member.role !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") + '</div>'
     ).join("") +
     (owner ? '<form class="share-row" id="invite-form"><input id="invite-who" placeholder="Nom ou email à inviter" maxlength="80" autocomplete="off" aria-label="Nom ou email à inviter"><button class="primary" type="submit">Inviter</button></form>' : "") +
@@ -877,8 +878,16 @@ function paintShare(error) {
     event.preventDefault();
     const who = document.getElementById("invite-who").value;
     if (!who.trim()) { paintShare("Écris un nom ou un email."); return; }
-    if (refresh(await api("/v1/projects/invite", {project: sharing, who}))) toast("Invitation enregistrée");
+    const invited = await api("/v1/projects/invite", {project: sharing, who});
+    if (refresh(invited)) toast(invited.member && invited.member.invite_token ? "Invitation ouverte : copie le lien et donne-le à la personne" : "Invitation ouverte : la personne entre avec son email");
   };
+  box.querySelectorAll("[data-copy-invite]").forEach((button) => {
+    button.onclick = async () => {
+      const link = location.origin + "/?invite=" + encodeURIComponent(button.dataset.copyInvite);
+      try { await navigator.clipboard.writeText(link); toast("Lien d’invitation copié"); }
+      catch (e) { prompt("Copie ce lien d’invitation", link); }
+    };
+  });
   box.querySelectorAll("[data-reject]").forEach((button) => {
     button.onclick = async () => {
       if (!confirm("Rejeter cette personne du projet ?")) return;
@@ -2324,7 +2333,21 @@ async function load() {
   notifyStarted = true;
   paintBadge();
 }
-api("/v1/me").then(async (data) => {
+async function enter() {
+  const invite = new URLSearchParams(location.search).get("invite") || "";
+  if (invite) {
+    const accepted = await api("/v1/invite/accept", {token: invite});
+    history.replaceState(null, "", location.pathname);
+    if (accepted.error) {
+      document.getElementById("error").textContent = accepted.error;
+      showLogin();
+      return;
+    }
+  }
+  return api("/v1/me");
+}
+enter().then(async (data) => {
+  if (!data) return;
   if (!data.email) {
     document.getElementById("error").textContent = data.error || "Connexion impossible.";
     showLogin();

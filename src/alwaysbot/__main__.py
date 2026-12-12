@@ -260,7 +260,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             return ""
 
         def _me(self) -> str:
-            return studio.identity(gate.email_for(self._token()) or "")
+            token = self._token()
+            email = gate.email_for(token)
+            if email:
+                return studio.identity(email)
+            invited = studio.invite_session_member(token)
+            if invited:
+                return studio.identity(invited)
+            return studio.identity("")
 
         GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms")
         GUEST_POST = (
@@ -277,7 +284,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             return True
 
         def _guard(self) -> bool:
-            if gate.email_for(self._token()):
+            token = self._token()
+            if gate.email_for(token) or studio.invite_session_member(token):
                 return True
             self._send(401, {"error": "connexion requise"})
             return False
@@ -372,6 +380,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/me":
                 email = gate.email_for(self._token())
                 headers = None
+                invited = None if email else studio.invite_session_member(self._token())
+                if invited:
+                    # Signed in through a personal invitation link: stay that member,
+                    # even on this PC where the owner session would otherwise open by itself.
+                    self._send(200, {"email": invited})
+                    return
                 if not email:
                     candidate, error = identity_email(
                         self.client_address[0],
@@ -382,6 +396,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(401, {"error": error})
                         return
                     token, error = gate.accept(candidate)
+                    if not token and studio.invited_email(candidate):
+                        # An invitation by email opens the sign-in, even if the email is not on the allow-list.
+                        token = gate.open_as(candidate)
+                        error = ""
                     if not token:
                         self._send(401, {"error": error})
                         return
@@ -531,6 +549,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             except json.JSONDecodeError:
                 self._send(400, {"error": "invalid JSON"})
                 return
+            if path == "/v1/invite/accept":
+                session = studio.open_invite_session(str(body.get("token") or ""))
+                if not session:
+                    self._send(403, {"error": "Ce lien d'invitation n'est plus valable."})
+                    return
+                member = studio.invite_session_member(session) or ""
+                self._send(
+                    200,
+                    {"email": member},
+                    headers={"Set-Cookie": "alwaysbot=" + session + "; HttpOnly; SameSite=Lax; Path=/"},
+                )
+                return
             if path == "/v1/login":
                 token, error = gate.login(str(body.get("email") or ""), str(body.get("password") or ""))
                 if not token:
@@ -540,6 +570,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/logout":
                 gate.logout(self._token())
+                studio.close_invite_session(self._token())
                 self._send(200, {"ok": True}, headers={"Set-Cookie": "alwaysbot=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"})
                 return
             if path == "/v1/hosts/declare" and not gate.email_for(self._token()):

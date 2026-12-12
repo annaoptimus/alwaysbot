@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
 from datetime import datetime
@@ -85,7 +86,21 @@ class Studio:
             self._write({"seq": 0, "bots": [], "projects": [], "chats": []})
             for name, role, color in SEED:
                 self.add_bot(name, role, color)
+        self._give_links_to_old_name_invites()
         self.ensure_bot("Grokcraft", "Améliore AlwaysBot, une ligne du cahier à la fois, après une sauvegarde.", "#d0d0d0", "🛠", key="grokcraft")
+
+    def _give_links_to_old_name_invites(self) -> None:
+        """People invited by name before invitation links existed get their link now."""
+        with self.lock:
+            data = self._read()
+            changed = False
+            for project in data["projects"]:
+                for member in project.get("members") or []:
+                    if member.get("role") != "owner" and "@" not in str(member.get("id") or "") and not member.get("invite_token"):
+                        member["invite_token"] = secrets.token_urlsafe(18)
+                        changed = True
+            if changed:
+                self._write(data)
 
     def _read(self) -> dict:
         data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -473,6 +488,68 @@ class Studio:
             return bool(project and self._member(project, actor))
         return True
 
+    def invited_email(self, email: str) -> bool:
+        """True when this email was invited on at least one project and is not the owner."""
+        key = member_key(email)
+        if not key or "@" not in key or self.identity(key) == OWNER:
+            return False
+        data = self._read()
+        return any(self._member(project, key) is not None for project in data["projects"])
+
+    def invite_member(self, token: str) -> str | None:
+        """The member id a personal invitation link opens, or None if the link is unknown or revoked."""
+        token = str(token or "").strip()
+        if not token:
+            return None
+        data = self._read()
+        for project in data["projects"]:
+            for member in project.get("members") or []:
+                if member.get("invite_token") and secrets.compare_digest(str(member["invite_token"]), token):
+                    return member["id"]
+        return None
+
+    def open_invite_session(self, token: str) -> str | None:
+        """Turn a valid invitation link into a session kept on disk, so it survives a restart."""
+        with self.lock:
+            member_id = self.invite_member(token)
+            if member_id is None:
+                return None
+            data = self._read()
+            session = secrets.token_urlsafe(32)
+            data.setdefault("invite_sessions", {})[session] = {"member_id": member_id, "invite": token}
+            # keep the project id so a rejection can drop this session
+            for project in data["projects"]:
+                for member in project.get("members") or []:
+                    if member.get("id") == member_id and member.get("invite_token") == token:
+                        data["invite_sessions"][session]["project_id"] = project["id"]
+            self._write(data)
+            return session
+
+    def invite_session_member(self, session: str) -> str | None:
+        session = str(session or "")
+        if not session:
+            return None
+        data = self._read()
+        saved = (data.get("invite_sessions") or {}).get(session)
+        if not saved:
+            return None
+        member_id = saved.get("member_id")
+        project_id = saved.get("project_id")
+        project = next((p for p in data["projects"] if p["id"] == project_id), None)
+        member = self._member(project, member_id) if project else None
+        if member is None or member.get("invite_token") != saved.get("invite"):
+            return None
+        return member_id
+
+    def close_invite_session(self, session: str) -> None:
+        with self.lock:
+            data = self._read()
+            sessions = data.get("invite_sessions") or {}
+            if session in sessions:
+                sessions.pop(session, None)
+                data["invite_sessions"] = sessions
+                self._write(data)
+
     def invite(self, project_id: str, actor: str, who: str) -> dict:
         """Record an invitation inside the app. Nothing is sent to the person."""
         with self.lock:
@@ -491,9 +568,13 @@ class Studio:
             if self._member(project, key):
                 raise ValueError("Cette personne est déjà dans le projet.")
             member = {"id": key, "name": label, "role": "member", "status": "invité", "invited_at": int(time.time())}
+            # A personal link opens the access of a person invited by name: their sign-in
+            # is not an email we could recognise. An email invitation is recognised at sign-in.
+            if "@" not in key:
+                member["invite_token"] = secrets.token_urlsafe(18)
             project["members"].append(member)
             self._write(data)
-            return member
+            return dict(member)
 
     def remove_member(self, project_id: str, actor: str, member_id: str) -> None:
         """Reject an invited person. The owner cannot be removed. Their private chats stay on disk, out of reach."""
@@ -509,6 +590,11 @@ class Studio:
             if target.get("role") == "owner":
                 raise PermissionError("Le propriétaire du projet ne peut pas être rejeté.")
             project["members"] = [m for m in project["members"] if m["id"] != target["id"]]
+            sessions = data.get("invite_sessions") or {}
+            data["invite_sessions"] = {
+                token: who for token, who in sessions.items()
+                if not (who.get("project_id") == project_id and who.get("member_id") == target["id"])
+            }
             self._write(data)
 
     def add_project_memory(self, project_id: str, actor: str, text: str) -> list[str]:
@@ -1400,11 +1486,21 @@ class Studio:
             if item["kind"] == "room" and not item["read"]:
                 room_unread[item["project_id"]] = room_unread.get(item["project_id"], 0) + 1
         badge = sum(1 for chat in chats if chat.get("unread") and not chat.get("muted")) + sum(room_unread.values())
+        shown_projects = []
+        for p in projects:
+            shown = dict(p, mine=self._member(p, actor)["role"])
+            # The invitation link is for the project owner only.
+            members = []
+            for m in p.get("members") or []:
+                item = {k: v for k, v in m.items() if k != "invite_token"}
+                if shown["mine"] == "owner" and m.get("invite_token"):
+                    item["invite_token"] = m["invite_token"]
+                members.append(item)
+            shown["members"] = members
+            shown_projects.append(shown)
         return {
             "bots": bots,
-            "projects": [
-                dict(p, mine=self._member(p, actor)["role"]) for p in projects
-            ],
+            "projects": shown_projects,
             "me": actor,
             "chats": light,
             "colors": COLORS,
