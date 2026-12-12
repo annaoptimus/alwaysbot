@@ -36,6 +36,27 @@ from alwaysbot.provider import ProviderError
 from alwaysbot.studio import OWNER, Studio
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")
+SW = """/* AlwaysBot notifications. No push server: the page asks this worker to show a reply
+   while the page is open, even in a background tab. Clicking opens that conversation. */
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = data.url || "/";
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type: "window", includeUncontrolled: true});
+    for (const client of windows) {
+      try {
+        await client.focus();
+        client.postMessage({type: "alwaysbot-open", kind: data.kind || "", id: data.id || ""});
+        return;
+      } catch (error) { /* try the next window */ }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+"""
 
 
 def _bot(args) -> Bot:
@@ -194,7 +215,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
-            "/v1/rooms",
+            "/v1/rooms", "/v1/rooms/read",
         )
 
         def _guest_blocked(self, path: str, allowed: tuple) -> bool:
@@ -217,6 +238,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/health":
                 self._send(200, {"ok": True, "bot": bot.name})
+                return
+            if path == "/sw.js":
+                # Notifications helper: shows replies and opens the conversation when clicked.
+                self._send(200, SW, "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
                 return
             if path == "/oauth/google":
                 params = parse_qs(query)
@@ -644,6 +669,13 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(404, {"error": str(exc)})
                         return
                     self._send(200, {"chat": chat})
+                    return
+                if path == "/v1/rooms/read":
+                    try:
+                        studio.mark_room_read(str(body.get("project") or ""), me)
+                    except Exception:  # a room that is gone needs no read mark
+                        pass
+                    self._send(200, {"ok": True})
                     return
                 if path == "/v1/chats/read":
                     if not studio.can_access_chat(str(body.get("id") or ""), me):

@@ -77,6 +77,10 @@ class Studio:
     def _read(self) -> dict:
         data = json.loads(self.path.read_text(encoding="utf-8"))
         data.setdefault("notices", [])
+        if "notice_seq" not in data:
+            # Older files numbered notices from the shared sequence; continue after the highest one.
+            numbers = [int(str(n.get("id") or "n0")[1:]) for n in data["notices"] if str(n.get("id") or "")[1:].isdigit()]
+            data["notice_seq"] = max(numbers + [int(data.get("seq") or 0)])
         for index, bot in enumerate(data["bots"]):
             bot.setdefault("icon", ICONS[index % len(ICONS)])
             bot.setdefault("pinned", False)
@@ -96,6 +100,7 @@ class Studio:
             chat.setdefault("unread", False)
             chat.setdefault("pinned", False)
             chat.setdefault("member", OWNER)
+            chat.setdefault("muted", False)
         return data
 
     def _write(self, data: dict) -> None:
@@ -478,15 +483,23 @@ class Studio:
                 chat["title"] = text[:48]
             chat["unread"] = role == "assistant"
             if role == "assistant":
-                data.setdefault("notices", []).append({
-                    "id": "n" + str(data["seq"]),
+                self._notice(data, {
+                    "kind": "chat",
                     "title": chat["title"] or "AlwaysBot",
                     "text": text[:140],
                     "chat_id": chat_id,
                     "unread": True,
                 })
-                data["notices"] = data["notices"][-30:]
         self._write(data)
+
+
+    def _notice(self, data: dict, notice: dict) -> None:
+        """Keep a reply for notifications. Each notice gets its own number, so a page can tell new replies apart."""
+        data["notice_seq"] = int(data.get("notice_seq") or 0) + 1
+        notice["id"] = "n" + str(data["notice_seq"])
+        notice["at"] = int(time.time())
+        data.setdefault("notices", []).append(notice)
+        data["notices"] = data["notices"][-60:]
 
     @staticmethod
     def _split_pending(chat: dict) -> tuple[list[dict], list[dict]]:
@@ -587,14 +600,13 @@ class Studio:
                 chat["unread"] = True
                 chat["queue"] = ""
                 chat["queue_error"] = ""
-                data.setdefault("notices", []).append({
-                    "id": "n" + str(data["seq"]),
+                self._notice(data, {
+                    "kind": "chat",
                     "title": chat["title"] or "AlwaysBot",
                     "text": reply[:140],
                     "chat_id": chat_id,
                     "unread": True,
                 })
-                data["notices"] = data["notices"][-30:]
                 self._write(data)
                 return True
             return True
@@ -841,6 +853,27 @@ class Studio:
             "me": me,
         }
 
+    def mark_room_read(self, project_id: str, actor: str) -> None:
+        """This person has seen the agent replies of this project's room."""
+        with self.lock:
+            data = self._read()
+            me = self.identity(actor)
+            changed = False
+            for notice in data["notices"]:
+                if notice.get("kind") == "room" and notice.get("project_id") == project_id and me not in notice.setdefault("seen_by", []):
+                    notice["seen_by"].append(me)
+                    changed = True
+            if changed:
+                self._write(data)
+
+    def set_muted(self, chat_id: str, muted: bool) -> None:
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id:
+                    chat["muted"] = bool(muted)
+            self._write(data)
+
     def room_view(self, project_id: str, actor: str) -> dict:
         """The shared room of a project: same messages and threads for every member."""
         with self.lock:
@@ -1022,6 +1055,17 @@ class Studio:
             if error:
                 reply["error"] = True
             root.setdefault("thread", []).append(reply)
+            if not error:
+                bot_name = bot["name"] if bot else "Agent"
+                project = next((p for p in data["projects"] if p["id"] == project_id), None)
+                self._notice(data, {
+                    "kind": "room",
+                    "project_id": project_id,
+                    "title": bot_name + " · # Pièce commune" + (" · " + project["name"] if project else ""),
+                    "text": text[:140],
+                    "seen_by": [],
+                    "unread": True,
+                })
             root["waiting"] = [
                 w for w in root.get("waiting") or []
                 if not (w.get("bot_id") == job["bot_id"] and (w.get("ask") or root_id) == job.get("ask"))
@@ -1063,16 +1107,60 @@ class Studio:
             if c.get("member") == actor and (not c.get("project_id") or c["project_id"] in mine)
         ]
         visible = {c["id"] for c in data["chats"]}
+        all_notices = list(data["notices"])
         data["notices"] = [n for n in data["notices"] if n.get("chat_id") in visible]
         bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
         chats = sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True)
         light = [
             {key: chat[key] for key in ("id", "bot_id", "project_id", "title", "updated_at", "unread")}
-            | {"queue": chat.get("queue") or "", "pending": len(self._split_pending(chat)[1])}
+            | {
+                "queue": chat.get("queue") or "",
+                "pending": len(self._split_pending(chat)[1]),
+                "muted": bool(chat.get("muted")),
+            }
             for chat in chats
         ]
         unread = sum(1 for chat in chats if chat.get("unread")) + sum(1 for notice in data["notices"] if notice.get("unread"))
+        by_id = {chat["id"]: chat for chat in chats}
+        # Replies this person can be told about: bot replies in their own discussions, agent replies
+        # in the rooms of their projects. "read" is per person, "muted" follows the discussion (Muet).
+        replies = []
+        for notice in all_notices:
+            if notice.get("kind") == "room":
+                project_id = notice.get("project_id") or ""
+                if project_id not in mine:
+                    continue
+                replies.append({
+                    "id": notice["id"],
+                    "kind": "room",
+                    "project_id": project_id,
+                    "title": notice.get("title") or "AlwaysBot",
+                    "text": notice.get("text") or "",
+                    "at": notice.get("at") or 0,
+                    "read": actor in (notice.get("seen_by") or []),
+                    "muted": False,
+                })
+                continue
+            chat = by_id.get(notice.get("chat_id"))
+            if chat is None:
+                continue
+            replies.append({
+                "id": notice["id"],
+                "kind": "chat",
+                "chat_id": chat["id"],
+                "bot_id": chat.get("bot_id", ""),
+                "title": notice.get("title") or "AlwaysBot",
+                "text": notice.get("text") or "",
+                "at": notice.get("at") or 0,
+                "read": not chat.get("unread"),
+                "muted": bool(chat.get("muted")),
+            })
+        room_unread: dict[str, int] = {}
+        for item in replies:
+            if item["kind"] == "room" and not item["read"]:
+                room_unread[item["project_id"]] = room_unread.get(item["project_id"], 0) + 1
+        badge = sum(1 for chat in chats if chat.get("unread") and not chat.get("muted")) + sum(room_unread.values())
         return {
             "bots": bots,
             "projects": [
@@ -1084,4 +1172,7 @@ class Studio:
             "icons": ICONS,
             "notices": data["notices"],
             "unread": unread,
+            "replies": replies,
+            "room_unread": room_unread,
+            "badge": badge,
         }

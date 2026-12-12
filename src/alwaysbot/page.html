@@ -178,6 +178,15 @@
   .bot-chats .chat-pick { background: #141414; width: 100%; text-align: left; border: 0; }
   .bot-chats .chat-pick.here { outline: 1px solid #3a3a3a; }
   @media (max-width: 560px) { .bot-chats-head { flex-wrap: wrap; } .bot-chats-head .primary { margin-left: auto; } }
+  /* Notifications when a reply arrives and the page is not being looked at. */
+  .side-bottom { flex-wrap: wrap; }
+  .side-bottom #who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #notif-btn { flex: none; border: 1px solid #2c2c2c; background: #1a1a1a; color: #ddd; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; white-space: nowrap; }
+  #notif-btn:hover, #notif-btn:focus-visible { background: #262626; }
+  #notif-btn.on { border-color: #3d6b4f; color: #b8f0cc; }
+  #notif-note { flex-basis: 100%; margin: 0; color: #9a9a9a; font-size: 12px; line-height: 1.4; }
+  #notif-note:empty { display: none; }
+  .row.room-link .dot { margin-left: auto; }
   #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   #toast.on { display: block; }
   /* Shared project room (Buzz-style): humans and agents, threads under each message. */
@@ -253,7 +262,7 @@
       <button id="find-clear" type="button" aria-label="Effacer la recherche">×</button>
     </div>
     <div class="scroll" id="side"></div>
-    <div class="side-bottom"><span class="avatar" style="background:#3a3a3a">a</span><span id="who"></span></div>
+    <div class="side-bottom"><span class="avatar" style="background:#3a3a3a">a</span><span id="who"></span><button id="notif-btn" type="button" aria-describedby="notif-note">Notifications</button><p id="notif-note" role="status"></p></div>
   </aside>
   <main>
     <header>
@@ -657,7 +666,7 @@ function paintSide() {
   const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q));
   const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (!isBlank(chat) || (current && current.id === chat.id)) && (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
   const botRow = (bot) => {
-    const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !isBlank(chat));
+    const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !chat.muted && !isBlank(chat));
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (studio.chats.some((chat) => chat.bot_id === bot.id && chat.pending && chat.queue !== "error") ? '<span class="queue-mark" title="En attente de réponse">…</span>' : '') +
@@ -674,11 +683,11 @@ function paintSide() {
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
     projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>' +
-      '<button class="row room-link' + (view.kind === "room" && view.id === project.id ? " here-room" : "") + '" data-room="' + project.id + '" type="button" title="Pièce commune : humains et agents du projet"><span class="hash">#</span><span class="grow">Pièce commune</span></button>').join("") +
+      '<button class="row room-link' + (view.kind === "room" && view.id === project.id ? " here-room" : "") + '" data-room="' + project.id + '" type="button" title="Pièce commune : humains et agents du projet"><span class="hash">#</span><span class="grow">Pièce commune</span>' + ((studio.room_unread || {})[project.id] ? '<span class="dot" title="Réponse d’agent non lue"></span>' : '') + '</button>').join("") +
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -1074,6 +1083,7 @@ async function openChat(id, query) {
   chatPrint[chat.id] = printOf(chat);
   await api("/v1/chats/read", {id});
   await load();
+  closeAlertsFor("chat", chat.id);
   watch(chat.id);
 }
 function chatMarks() { return Array.from(log.querySelectorAll("mark")); }
@@ -1305,7 +1315,7 @@ async function watch(chatId) {
         repaintChat(chat);
         chatPrint[chatId] = print;
         const last = chat.messages[chat.messages.length - 1];
-        if (last && last.role === "assistant" && !hadReply) await api("/v1/chats/read", {id: chatId});
+        if (last && last.role === "assistant" && !hadReply && pageLookedAt()) await api("/v1/chats/read", {id: chatId});
       }
       const busy = queue.pending > 0 && queue.state !== "error";
       if (!busy && !(sending[chatId] > 0)) {
@@ -1563,6 +1573,7 @@ async function openRoom(projectId) {
   log.scrollTop = log.scrollHeight;
   paintSide();
   watchRoom(projectId, seq);
+  if (pageLookedAt()) { await api("/v1/rooms/read", {project: projectId}); closeAlertsFor("room", projectId); await load(); }
 }
 async function watchRoom(projectId, seq) {
   clearTimeout(roomTimer);
@@ -1580,7 +1591,11 @@ async function watchRoom(projectId, seq) {
     }
     if (data && data.room) {
       const print = roomPrintOf(data.room);
-      if (print !== roomPrint) { paintRoom(data.room); roomPrint = roomPrintOf(data.room); }
+      if (print !== roomPrint) {
+        paintRoom(data.room);
+        roomPrint = roomPrintOf(data.room);
+        if (pageLookedAt() && (studio.room_unread || {})[projectId]) { await api("/v1/rooms/read", {project: projectId}); await load(); }
+      }
     }
     roomTimer = setTimeout(tick, 1500);
   };
@@ -1719,9 +1734,186 @@ document.getElementById("composer").onsubmit = async (event) => {
   }
   await load();
 };
+
+/* ---- Notifications: a reply arrived while the page was not being looked at ---- */
+const BASE_TITLE = "AlwaysBot";
+let notifyWorker = null;
+let knownReplies = null;
+let pollBusy = false;
+let repliesLock = Promise.resolve();
+let alertedChats = new Set();
+let alertedRooms = new Set();
+const pageNotifications = [];
+function pageLookedAt() { return document.visibilityState === "visible" && document.hasFocus(); }
+function notifySupported() { return typeof window.Notification === "function"; }
+function notifyPref() { try { return localStorage.getItem("alwaysbot-notifications") || ""; } catch (e) { return ""; } }
+function setNotifyPref(value) { try { localStorage.setItem("alwaysbot-notifications", value); } catch (e) {} }
+function notifyState() {
+  if (!notifySupported()) return "unsupported";
+  let permission = "default";
+  try { permission = Notification.permission; } catch (e) { return "unsupported"; }
+  if (permission === "denied") return "denied";
+  if (permission === "granted") return notifyPref() === "off" ? "off" : "on";
+  return "ask";
+}
+function paintNotifyControl() {
+  const button = document.getElementById("notif-btn");
+  const note = document.getElementById("notif-note");
+  if (!button) return;
+  const state = notifyState();
+  button.classList.toggle("on", state === "on");
+  button.disabled = false;
+  if (state === "on") { button.textContent = "🔔 Notifications"; button.title = "Activées : clique pour les couper"; }
+  else if (state === "off") { button.textContent = "🔕 Notifications"; button.title = "Coupées : clique pour les remettre"; }
+  else if (state === "ask") { button.textContent = "🔔 Notifications"; button.title = "Clique pour les activer"; }
+  else { button.textContent = "🔕 Notifications"; button.title = "Pas disponibles ici"; }
+  if (state === "denied") note.textContent = "Notifications refusées par le navigateur. Autorise-les dans les réglages du site pour AlwaysBot. En attendant, le titre de l’onglet et la pastille non lu te préviennent.";
+  else if (state === "unsupported") note.textContent = "Ce navigateur ne permet pas les notifications ici" + (window.isSecureContext === false ? " (connexion non sécurisée, http)" : "") + ". Sur iPhone, ajoute AlwaysBot à l’écran d’accueil. Le titre de l’onglet et la pastille non lu marchent quand même.";
+  else note.textContent = "";
+}
+async function setupNotifyWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    notifyWorker = registration;
+  } catch (error) { notifyWorker = null; }
+}
+document.getElementById("notif-btn").onclick = async () => {
+  const state = notifyState();
+  if (state === "ask") {
+    let answer = "default";
+    try { answer = await Notification.requestPermission(); } catch (e) { answer = "denied"; }
+    if (answer === "granted") { setNotifyPref("on"); setupNotifyWorker(); toast("Notifications activées"); }
+  } else if (state === "on") {
+    setNotifyPref("off"); toast("Notifications coupées");
+  } else if (state === "off") {
+    setNotifyPref("on"); setupNotifyWorker(); toast("Notifications activées");
+  }
+  paintNotifyControl();
+  const note = document.getElementById("notif-note");
+  if (state === "denied" || state === "unsupported") {
+    note.hidden = false;
+    if (!note.textContent) paintNotifyControl();
+  }
+};
+function openFromNotification(kind, id) {
+  try { window.focus(); } catch (e) {}
+  if (kind === "room" && id) openRoom(id);
+  else if (kind === "chat" && id) openChat(id);
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const data = event.data || {};
+    if (data.type === "alwaysbot-open") openFromNotification(data.kind, data.id);
+  });
+}
+async function showReplyNotification(reply) {
+  const kind = reply.kind === "room" ? "room" : "chat";
+  const id = kind === "room" ? reply.project_id : reply.chat_id;
+  const options = {
+    body: reply.text || "",
+    tag: "alwaysbot-" + kind + "-" + id,
+    renotify: true,
+    data: {kind, id, url: "/?open=" + kind + ":" + encodeURIComponent(id)},
+  };
+  const title = reply.title || BASE_TITLE;
+  if (notifyWorker) {
+    try {
+      const registration = notifyWorker.active ? notifyWorker : await navigator.serviceWorker.ready;
+      await registration.showNotification(title, options);
+      return;
+    } catch (error) { /* fall back to a page notification */ }
+  }
+  try {
+    const notification = new Notification(title, options);
+    notification.onclick = () => { openFromNotification(kind, id); notification.close(); };
+    pageNotifications.push(notification);
+  } catch (error) { /* title and unread dot still work */ }
+}
+function closeAlertsFor(kind, id) {
+  const tag = "alwaysbot-" + kind + "-" + id;
+  for (let i = pageNotifications.length - 1; i >= 0; i--) {
+    if (pageNotifications[i].tag === tag) { try { pageNotifications[i].close(); } catch (e) {} pageNotifications.splice(i, 1); }
+  }
+  if (notifyWorker && notifyWorker.getNotifications) {
+    notifyWorker.getNotifications({tag}).then((list) => list.forEach((n) => n.close())).catch(() => {});
+  }
+}
+function lookingAtReply(reply) {
+  if (!pageLookedAt()) return false;
+  if (reply.kind === "room") return view.kind === "room" && view.id === reply.project_id;
+  return view.kind === "chat" && current && current.id === reply.chat_id;
+}
+function paintBadge() {
+  const count = Number(studio.badge || 0);
+  document.title = count > 0 ? "(" + count + ") " + BASE_TITLE : BASE_TITLE;
+}
+function handleReplies(data, first) {
+  // One at a time: load() and the poll can overlap, and a reply must be handled once.
+  const run = repliesLock.then(() => handleRepliesNow(data, first));
+  repliesLock = run.catch(() => {});
+  return run;
+}
+async function handleRepliesNow(data, first) {
+  const replies = data.replies || [];
+  const ids = new Set(replies.map((reply) => reply.id));
+  if (first || knownReplies === null) { knownReplies = ids; return; }
+  const fresh = replies.filter((reply) => !knownReplies.has(reply.id));
+  knownReplies = ids;
+  const readLater = [];
+  for (const reply of fresh) {
+    if (lookingAtReply(reply)) { readLater.push(reply); continue; }
+    if (reply.muted) continue;
+    if (reply.kind === "room") alertedRooms.add(reply.project_id); else alertedChats.add(reply.chat_id);
+    if (!pageLookedAt() && notifyState() === "on") await showReplyNotification(reply);
+  }
+  // A reply read on screen while looking at it is not left as unread.
+  for (const reply of readLater) {
+    if (reply.kind === "room") await api("/v1/rooms/read", {project: reply.project_id});
+    else if (reply.kind !== "room") await api("/v1/chats/read", {id: reply.chat_id});
+  }
+  if (readLater.length) { studio = await api("/v1/studio"); paintSide(); }
+}
+async function pollStudio() {
+  if (pollBusy || !document.getElementById("app").classList.contains("on")) return;
+  pollBusy = true;
+  try {
+    const data = await api("/v1/studio");
+    studio = data;
+    paintSide();
+    await handleReplies(data, false);
+    paintBadge();
+  } catch (error) { /* offline or logged out: try again next time */ }
+  finally { pollBusy = false; }
+}
+async function markLookedAtRead() {
+  if (!pageLookedAt()) return;
+  if (view.kind === "chat" && current) {
+    const chat = studio.chats.find((item) => item.id === current.id);
+    const last = current.messages && current.messages[current.messages.length - 1];
+    if (chat && chat.unread && last && last.role === "assistant" && !last.pending) {
+      await api("/v1/chats/read", {id: current.id});
+      await pollStudio();
+    }
+    closeAlertsFor("chat", current.id);
+  } else if (view.kind === "room" && (studio.room_unread || {})[view.id]) {
+    await api("/v1/rooms/read", {project: view.id});
+    closeAlertsFor("room", view.id);
+    await pollStudio();
+  } else if (view.kind === "room") {
+    closeAlertsFor("room", view.id);
+  }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pollStudio().then(markLookedAtRead); } });
+window.addEventListener("focus", () => { pollStudio().then(markLookedAtRead); });
+setInterval(pollStudio, 3000);
+let notifyStarted = false;
 async function load() {
   studio = await api("/v1/studio");
   paintSide();
+  await handleReplies(studio, !notifyStarted);
+  notifyStarted = true;
+  paintBadge();
 }
 api("/v1/me").then(async (data) => {
   if (!data.email) {
@@ -1735,6 +1927,14 @@ api("/v1/me").then(async (data) => {
   await load();
   view = {kind: "home", id: ""};
   showEmpty("AlwaysBot", "Choisis un bot, ou commence une discussion.");
+  paintNotifyControl();
+  if (notifyState() === "on") setupNotifyWorker();
+  const wanted = new URLSearchParams(location.search).get("open") || "";
+  const split = wanted.indexOf(":");
+  if (split > 0) {
+    history.replaceState(null, "", location.pathname);
+    openFromNotification(wanted.slice(0, split), wanted.slice(split + 1));
+  }
 }).catch(() => showLogin());
 </script>
 </body>

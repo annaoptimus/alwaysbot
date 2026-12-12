@@ -41,7 +41,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Agenda, Drive, puis Slack, sur le même modèle que Gmail.
 - [x] Inviter quelqu'un sur un projet : conversation privée, mémoire du projet commune.
 - [x] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
-- [ ] Notification quand une réponse arrive et que la page n'est pas ouverte.
+- [x] Notification quand une réponse arrive et que la page n'est pas ouverte.
 - [ ] Avertissement quand un bot dépense trop.
 - [ ] Pause d'urgence du bot.
 - [ ] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
