@@ -342,6 +342,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             "/v1/offline/mode", "/v1/offline/back", "/v1/offline/send", "/v1/offline/drop", "/v1/offline/dismiss",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
             "/v1/rooms", "/v1/rooms/read",
+            # Managers invite; the studio refuses a collaborator.
+            "/v1/projects/invite",
         )
 
         def _guest_blocked(self, path: str, allowed: tuple) -> bool:
@@ -695,6 +697,19 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if path == "/v1/projects/invite":
                     try:
                         member = studio.invite(str(body.get("project") or ""), me, str(body.get("who") or ""))
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"member": member, "studio": studio.view(me)})
+                    return
+                if path == "/v1/projects/members/role":
+                    try:
+                        member = studio.set_member_role(
+                            str(body.get("project") or ""), me, str(body.get("member") or ""), str(body.get("role") or "")
+                        )
                     except PermissionError as exc:
                         self._send(403, {"error": str(exc)})
                         return

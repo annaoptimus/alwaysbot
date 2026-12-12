@@ -61,6 +61,20 @@ def _snippet(text: str, start: int, end: int, width: int = 44) -> dict:
 
 
 OWNER = "owner"
+# Project roles: owner (propriétaire), manager, collaborator (collaborateur).
+# People invited before the Manager role existed are stored as "member": they are collaborators.
+MANAGER = "manager"
+COLLABORATOR = "collaborator"
+
+
+def project_role(member: dict | None) -> str:
+    """The role of a project member, with the old "member" role read as collaborator."""
+    role = str((member or {}).get("role") or "")
+    if role == "owner":
+        return "owner"
+    if role == MANAGER:
+        return MANAGER
+    return COLLABORATOR
 try:
     BRUSSELS = ZoneInfo("Europe/Brussels")
 except Exception:  # no time zone data on this machine
@@ -517,7 +531,7 @@ class Studio:
         data = self._read()
         project = next((p for p in data["projects"] if p["id"] == project_id), None)
         member = self._member(project, self.identity(actor)) if project else None
-        return bool(member and member.get("role") == "owner")
+        return bool(member and project_role(member) == "owner")
 
     def can_access_chat(self, chat_id: str, actor: str) -> bool:
         """A discussion is private: only the person who owns it, and only while a member of its project."""
@@ -602,8 +616,8 @@ class Studio:
             project = self._project(data, project_id)
             actor = self.identity(actor)
             me = self._member(project, actor)
-            if me is None or me.get("role") != "owner":
-                raise PermissionError("Seul le propriétaire du projet peut inviter.")
+            if me is None or project_role(me) not in ("owner", MANAGER):
+                raise PermissionError("Seuls le propriétaire et les managers du projet peuvent inviter.")
             label = " ".join(str(who or "").split())
             if not label:
                 raise ValueError("Écris un nom ou un email.")
@@ -627,13 +641,15 @@ class Studio:
             data = self._read()
             project = self._project(data, project_id)
             me = self._member(project, self.identity(actor))
-            if me is None or me.get("role") != "owner":
-                raise PermissionError("Seul le propriétaire du projet peut rejeter quelqu'un.")
             target = self._member(project, member_id if member_id == OWNER else member_key(member_id))
+            # Nobody rejects the owner, whoever asks: checked before the actor's own rights.
+            if target is not None and project_role(target) == "owner":
+                raise PermissionError("Le propriétaire du projet ne peut pas être rejeté.")
+            # Only the owner rejects. A manager invites, but does not reject anyone (conservative choice).
+            if me is None or project_role(me) != "owner":
+                raise PermissionError("Seul le propriétaire du projet peut rejeter quelqu'un.")
             if target is None:
                 raise LookupError("Cette personne n'est pas dans le projet.")
-            if target.get("role") == "owner":
-                raise PermissionError("Le propriétaire du projet ne peut pas être rejeté.")
             project["members"] = [m for m in project["members"] if m["id"] != target["id"]]
             sessions = data.get("invite_sessions") or {}
             data["invite_sessions"] = {
@@ -641,6 +657,28 @@ class Studio:
                 if not (who.get("project_id") == project_id and who.get("member_id") == target["id"])
             }
             self._write(data)
+
+    def set_member_role(self, project_id: str, actor: str, member_id: str, role: str) -> dict:
+        """The owner makes a member Manager or Collaborator. Nobody else changes roles, and nobody changes the owner's."""
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            me = self._member(project, self.identity(actor))
+            target = self._member(project, member_id if member_id == OWNER else member_key(member_id))
+            if target is not None and project_role(target) == "owner":
+                raise PermissionError("Le rôle du propriétaire ne peut pas être changé.")
+            if me is None or project_role(me) != "owner":
+                raise PermissionError("Seul le propriétaire du projet peut changer les rôles.")
+            if target is None:
+                raise LookupError("Cette personne n'est pas dans le projet.")
+            wanted = member_key(role)
+            if wanted == "member":
+                wanted = COLLABORATOR
+            if wanted not in (MANAGER, COLLABORATOR):
+                raise ValueError("Le rôle doit être Manager ou Collaborateur.")
+            target["role"] = wanted
+            self._write(data)
+            return dict(target)
 
     def add_project_memory(self, project_id: str, actor: str, text: str) -> list[str]:
         """A fact known by the whole project: every member's bot sees it."""
@@ -1353,7 +1391,7 @@ class Studio:
         return {
             "project": {"id": project["id"], "name": project["name"], "icon": project.get("icon") or "▣"},
             "members": [
-                {"id": m["id"], "name": m["name"], "role": m.get("role", "member"), "status": m.get("status", "actif")}
+                {"id": m["id"], "name": m["name"], "role": project_role(m), "status": m.get("status", "actif")}
                 for m in project["members"]
             ],
             "agents": self.room_agents(data),
@@ -1744,15 +1782,17 @@ class Studio:
         badge = sum(1 for chat in chats if chat.get("unread") and not chat.get("muted")) + sum(room_unread.values())
         shown_projects = []
         for p in projects:
-            shown = dict(p, mine=self._member(p, actor)["role"])
+            shown = dict(p, mine=project_role(self._member(p, actor)))
             shown["starred"] = bool((p.get("stars") or {}).get(actor))
             shown.pop("stars", None)
             shown["marker"] = p.get("marker") or ""
-            # The invitation link is for the project owner only.
+            # The invitation link is for the people who invite: the owner and the managers.
+            can_invite = shown["mine"] in ("owner", MANAGER)
             members = []
             for m in p.get("members") or []:
                 item = {k: v for k, v in m.items() if k != "invite_token"}
-                if shown["mine"] == "owner" and m.get("invite_token"):
+                item["role"] = project_role(m)
+                if can_invite and m.get("invite_token"):
                     item["invite_token"] = m["invite_token"]
                 members.append(item)
             shown["members"] = members

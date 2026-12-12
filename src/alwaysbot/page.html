@@ -158,12 +158,20 @@
   #pop button:disabled { color: #666; }
   #share { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
   #share.on { display: grid; }
-  #share-box { width: min(460px, 100%); max-height: 90vh; overflow-y: auto; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #share-box { width: min(500px, 100%); max-height: 90vh; overflow-y: auto; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
   #share-box h1 { font-size: 18px; }
   #share-box h2 { font-size: 13px; color: #9a9a9a; font-weight: 600; margin: 6px 0 0; text-transform: uppercase; letter-spacing: .04em; }
   #share-box input { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font-size: 16px; width: 100%; color: inherit; }
   #share-box input:focus { outline: none; border-color: #666; }
-  .member { display: flex; align-items: center; gap: 10px; background: #1a1a1a; border-radius: 12px; padding: 8px 10px; }
+  .member { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; background: #1a1a1a; border-radius: 12px; padding: 8px 10px; }
+  .member .who { min-width: 0; display: grid; gap: 3px; }
+  .member .who .grow { min-width: 0; }
+  .member .roles { display: flex; flex-wrap: wrap; gap: 4px; }
+  .member .tag.invited { color: #d8c38a; border-color: #4a4226; }
+  .member .acts { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .member .acts:empty { display: none; }
+  .member.memo { grid-template-columns: minmax(0, 1fr) auto; }
+  .member select { background: #222; color: inherit; border: 1px solid #333; border-radius: 999px; padding: 7px 10px; font-size: 14px; max-width: 100%; }
   .member .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .member .tag { font-size: 12px; color: #9a9a9a; border: 1px solid #333; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
   .member button, .share-row button { background: #222; border: 0; border-radius: 999px; padding: 8px 12px; color: inherit; }
@@ -926,28 +934,42 @@ function openRename(kind, id) {
   setTimeout(() => { input.focus(); input.select(); }, 30);
 }
 let sharing = "";
+function memberRole(member) {
+  return member.role === "owner" ? "owner" : member.role === "manager" ? "manager" : "collaborator";
+}
 function memberLabel(member) {
-  return member.role === "owner" ? "Propriétaire" : member.status === "actif" ? "Membre" : "Invité";
+  const role = memberRole(member);
+  return role === "owner" ? "Propriétaire" : role === "manager" ? "Manager" : "Collaborateur";
 }
 function paintShare(error) {
   const project = studio.projects.find((item) => item.id === sharing);
   const box = document.getElementById("share-box");
   if (!project) { document.getElementById("share").className = ""; return; }
   const owner = project.mine === "owner";
+  const canInvite = owner || project.mine === "manager";
+  const roleControl = (member) => {
+    if (!owner || memberRole(member) === "owner") return "";
+    const role = memberRole(member);
+    return '<select data-role-for="' + escapeHtml(member.id) + '" aria-label="Rôle de ' + escapeHtml(member.name) + '">' +
+      '<option value="collaborator"' + (role === "collaborator" ? " selected" : "") + '>Collaborateur</option>' +
+      '<option value="manager"' + (role === "manager" ? " selected" : "") + '>Manager</option></select>';
+  };
   box.innerHTML = '<h1>' + escapeHtml((project.icon || "▣") + " " + project.name) + '</h1>' +
     '<p class="muted" style="margin:0">Chaque membre a sa propre conversation, que les autres ne voient pas. Le bot connaît la mémoire commune du projet. Rien n’est envoyé : un email invité entre avec sa connexion Tailscale, un nom invité entre par son lien, à copier et à donner à la personne.</p>' +
     '<h2>Membres</h2>' +
     (project.members || []).map((member) =>
-      '<div class="member"><span class="grow">' + escapeHtml(member.id === studio.me ? member.name + " (moi)" : member.name) + '</span>' +
-      '<span class="tag">' + memberLabel(member) + '</span>' +
-      (owner && member.invite_token ? '<button type="button" data-copy-invite="' + escapeHtml(member.invite_token) + '">Copier le lien</button>' : "") +
-      (owner && member.role !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") + '</div>'
+      '<div class="member"><div class="who"><span class="grow">' + escapeHtml(member.id === studio.me ? member.name + " (moi)" : member.name) + '</span>' +
+      '<span class="roles"><span class="tag" data-role-label>' + memberLabel(member) + '</span>' +
+      (memberRole(member) !== "owner" && member.status !== "actif" ? '<span class="tag invited">Invité</span>' : "") + '</span></div>' +
+      '<div class="acts">' + roleControl(member) +
+      (canInvite && member.invite_token ? '<button type="button" data-copy-invite="' + escapeHtml(member.invite_token) + '">Copier le lien</button>' : "") +
+      (owner && memberRole(member) !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") + '</div></div>'
     ).join("") +
-    (owner ? '<form class="share-row" id="invite-form"><input id="invite-who" placeholder="Nom ou email à inviter" maxlength="80" autocomplete="off" aria-label="Nom ou email à inviter"><button class="primary" type="submit">Inviter</button></form>' : "") +
+    (canInvite ? '<form class="share-row" id="invite-form"><input id="invite-who" placeholder="Nom ou email à inviter" maxlength="80" autocomplete="off" aria-label="Nom ou email à inviter"><button class="primary" type="submit">Inviter</button></form>' : "") +
     '<p id="share-error">' + escapeHtml(error || "") + '</p>' +
     '<h2>Mémoire commune du projet</h2>' +
     ((project.memory || []).length ? project.memory.map((item, index) =>
-      '<div class="member"><span class="grow" style="white-space:normal">' + escapeHtml(item) + '</span><button type="button" data-forget="' + index + '" aria-label="Oublier">✕</button></div>'
+      '<div class="member memo"><span class="grow" style="white-space:normal">' + escapeHtml(item) + '</span><button type="button" data-forget="' + index + '" aria-label="Oublier">✕</button></div>'
     ).join("") : '<p class="muted" style="margin:0">Rien pour l’instant.</p>') +
     '<form class="share-row" id="memory-form"><input id="memory-text" placeholder="Ce que le projet doit retenir" maxlength="500" autocomplete="off" aria-label="Ce que le projet doit retenir"><button type="submit">Ajouter</button></form>' +
     '<div class="actions"><button type="button" id="share-close">Fermer</button></div>';
@@ -971,6 +993,14 @@ function paintShare(error) {
       const link = location.origin + "/?invite=" + encodeURIComponent(button.dataset.copyInvite);
       try { await navigator.clipboard.writeText(link); toast("Lien d’invitation copié"); }
       catch (e) { prompt("Copie ce lien d’invitation", link); }
+    };
+  });
+  box.querySelectorAll("[data-role-for]").forEach((select) => {
+    select.onchange = async () => {
+      const role = select.value;
+      if (refresh(await api("/v1/projects/members/role", {project: sharing, member: select.dataset.roleFor, role}))) {
+        toast(role === "manager" ? "Rôle changé : Manager" : "Rôle changé : Collaborateur");
+      }
     };
   });
   box.querySelectorAll("[data-reject]").forEach((button) => {
@@ -1265,8 +1295,9 @@ function bindSide() {
       const project = studio.projects.find((item) => item.id === row.dataset.project);
       if (!project) return;
       const own = project.mine === "owner";
+      const canInvite = own || project.mine === "manager";
       showPop(event, [
-        ...(own ? [{label: "Inviter", run: () => openShare(project.id)}] : []),
+        ...(canInvite ? [{label: "Inviter", run: () => openShare(project.id)}] : []),
         {label: "Pièce commune", run: () => openRoom(project.id)},
         {label: "Membres et mémoire", run: () => openShare(project.id)},
         ...(own ? [

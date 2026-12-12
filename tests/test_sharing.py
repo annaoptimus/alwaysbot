@@ -30,7 +30,7 @@ class SharingStudioTests(unittest.TestCase):
             self.assertEqual(member["name"], "Luan Dupont")
             self.assertEqual(member["status"], "invité")
             shown = next(p for p in studio.view()["projects"] if p["id"] == project["id"])
-            self.assertEqual([m["role"] for m in shown["members"]], ["owner", "member"])
+            self.assertEqual([m["role"] for m in shown["members"]], ["owner", "collaborator"])
             with self.assertRaises(ValueError):
                 studio.invite(project["id"], OWNER, "luan dupont")
             with self.assertRaises(ValueError):
@@ -68,7 +68,7 @@ class SharingStudioTests(unittest.TestCase):
                 studio.open_chat(bot["id"], project["id"], "luan")
             studio.invite(project["id"], OWNER, "luan")
             self.assertEqual([p["id"] for p in studio.view("luan")["projects"]], [project["id"]])
-            self.assertEqual(studio.view("luan")["projects"][0]["mine"], "member")
+            self.assertEqual(studio.view("luan")["projects"][0]["mine"], "collaborator")
 
     def test_project_memory_is_shared_and_reaches_the_model(self):
         tmp, studio, project, bot = _setup()
