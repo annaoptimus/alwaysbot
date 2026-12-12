@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -57,6 +58,7 @@ class Studio:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
         if not self.path.exists():
             self._write({"seq": 0, "bots": [], "projects": [], "chats": []})
             for name, role, color in SEED:
@@ -84,69 +86,74 @@ class Studio:
         return data
 
     def _write(self, data: dict) -> None:
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
 
     def _next(self, data: dict, prefix: str) -> str:
         data["seq"] += 1
         return prefix + str(data["seq"])
 
     def add_bot(self, name: str, role: str = "", color: str = "", icon: str = "") -> dict:
-        data = self._read()
-        bot_id = self._next(data, "b")
-        bot = {
-            "id": bot_id,
-            "name": name.strip(),
-            "role": role.strip(),
-            "color": color if color in COLORS else COLORS[len(data["bots"]) % len(COLORS)],
-            "icon": (icon or ICONS[len(data["bots"]) % len(ICONS)])[:4],
-            "pinned": False,
-            "order": len(data["bots"]),
-            "memory": [],
-            "home": "agents/" + bot_id,
-        }
-        data["bots"].append(bot)
-        self._write(data)
-        self._ensure_home(bot)
-        return bot
+        with self.lock:
+            data = self._read()
+            bot_id = self._next(data, "b")
+            bot = {
+                "id": bot_id,
+                "name": name.strip(),
+                "role": role.strip(),
+                "color": color if color in COLORS else COLORS[len(data["bots"]) % len(COLORS)],
+                "icon": (icon or ICONS[len(data["bots"]) % len(ICONS)])[:4],
+                "pinned": False,
+                "order": len(data["bots"]),
+                "memory": [],
+                "home": "agents/" + bot_id,
+            }
+            data["bots"].append(bot)
+            self._write(data)
+            self._ensure_home(bot)
+            return bot
 
     def ensure_bot(self, name: str, role: str, color: str, icon: str, key: str = "") -> None:
-        data = self._read()
-        if key and key in data.get("ensured", []):
-            return
-        if any(bot["name"] == name or (key and bot.get("ensured") == key) for bot in data["bots"]):
+        with self.lock:
+            data = self._read()
+            if key and key in data.get("ensured", []):
+                return
+            if any(bot["name"] == name or (key and bot.get("ensured") == key) for bot in data["bots"]):
+                if key:
+                    for bot in data["bots"]:
+                        if bot["name"] == name or bot.get("ensured") == key:
+                            bot["ensured"] = key
+                    data.setdefault("ensured", []).append(key)
+                    self._write(data)
+                return
+            bot = self.add_bot(name, role, color, icon)
             if key:
-                for bot in data["bots"]:
-                    if bot["name"] == name or bot.get("ensured") == key:
-                        bot["ensured"] = key
+                data = self._read()
+                for item in data["bots"]:
+                    if item["id"] == bot["id"]:
+                        item["ensured"] = key
                 data.setdefault("ensured", []).append(key)
                 self._write(data)
-            return
-        bot = self.add_bot(name, role, color, icon)
-        if key:
-            data = self._read()
-            for item in data["bots"]:
-                if item["id"] == bot["id"]:
-                    item["ensured"] = key
-            data.setdefault("ensured", []).append(key)
-            self._write(data)
 
     def rename(self, kind: str, item_id: str, name: str) -> dict:
-        """Rename a bot, a project or a discussion. The id, folder, memory and messages stay the same."""
-        clean = " ".join(str(name or "").split())
-        if kind not in ("bot", "project", "chat"):
-            raise ValueError("On ne peut renommer qu'un bot, un projet ou une discussion.")
-        if not clean:
-            raise ValueError("Le nom ne peut pas être vide.")
-        if len(clean) > 80:
-            raise ValueError("Le nom est trop long : 80 caractères au plus.")
-        data = self._read()
-        items = data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]
-        for item in items:
-            if item["id"] == item_id:
-                item["title" if kind == "chat" else "name"] = clean
-                self._write(data)
-                return item
-        raise LookupError("Cet élément n'existe plus.")
+        with self.lock:
+            """Rename a bot, a project or a discussion. The id, folder, memory and messages stay the same."""
+            clean = " ".join(str(name or "").split())
+            if kind not in ("bot", "project", "chat"):
+                raise ValueError("On ne peut renommer qu'un bot, un projet ou une discussion.")
+            if not clean:
+                raise ValueError("Le nom ne peut pas être vide.")
+            if len(clean) > 80:
+                raise ValueError("Le nom est trop long : 80 caractères au plus.")
+            data = self._read()
+            items = data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]
+            for item in items:
+                if item["id"] == item_id:
+                    item["title" if kind == "chat" else "name"] = clean
+                    self._write(data)
+                    return item
+            raise LookupError("Cet élément n'existe plus.")
 
     def _ensure_home(self, bot: dict) -> Path:
         folder = self.path.parent / bot["home"]
@@ -160,17 +167,18 @@ class Studio:
         return folder
 
     def set_instructions(self, bot_id: str, text: str) -> dict:
-        """Save the instructions of one bot. They are sent to the model on every message of that bot."""
-        clean = str(text or "").replace("\r\n", "\n").strip()
-        if len(clean) > 8000:
-            raise ValueError("Les instructions sont trop longues : 8000 caractères au plus.")
-        data = self._read()
-        for bot in data["bots"]:
-            if bot["id"] == bot_id:
-                bot["instructions"] = clean
-                self._write(data)
-                return bot
-        raise LookupError("Ce bot n'existe plus.")
+        with self.lock:
+            """Save the instructions of one bot. They are sent to the model on every message of that bot."""
+            clean = str(text or "").replace("\r\n", "\n").strip()
+            if len(clean) > 8000:
+                raise ValueError("Les instructions sont trop longues : 8000 caractères au plus.")
+            data = self._read()
+            for bot in data["bots"]:
+                if bot["id"] == bot_id:
+                    bot["instructions"] = clean
+                    self._write(data)
+                    return bot
+            raise LookupError("Ce bot n'existe plus.")
 
     def bot_brief(self, chat_id: str) -> str:
         """What identifies the bot of a discussion: its name, its role, its instructions, its memory."""
@@ -194,83 +202,90 @@ class Studio:
         return "\n\n".join(parts)
 
     def hide_bot(self, bot_id: str, hidden: bool) -> dict:
-        """Hide a bot from the list, or bring it back. Its folder, memory and discussions stay."""
-        data = self._read()
-        for bot in data["bots"]:
-            if bot["id"] == bot_id:
-                bot["hidden"] = bool(hidden)
-                self._write(data)
-                return bot
-        raise LookupError("Ce bot n'existe plus.")
+        with self.lock:
+            """Hide a bot from the list, or bring it back. Its folder, memory and discussions stay."""
+            data = self._read()
+            for bot in data["bots"]:
+                if bot["id"] == bot_id:
+                    bot["hidden"] = bool(hidden)
+                    self._write(data)
+                    return bot
+            raise LookupError("Ce bot n'existe plus.")
 
     def pin(self, kind: str, item_id: str, pinned: bool) -> None:
-        data = self._read()
-        for item in data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]:
-            if item["id"] == item_id:
-                item["pinned"] = pinned
-        self._write(data)
+        with self.lock:
+            data = self._read()
+            for item in data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]:
+                if item["id"] == item_id:
+                    item["pinned"] = pinned
+            self._write(data)
 
     def pin_bot(self, bot_id: str, pinned: bool) -> None:
-        self.pin("bot", bot_id, pinned)
+        with self.lock:
+            self.pin("bot", bot_id, pinned)
 
     def move(self, kind: str, item_id: str, direction: int) -> None:
-        data = self._read()
-        items = data["bots"] if kind == "bot" else data["projects"]
-        ordered = sorted(items, key=lambda item: (not item.get("pinned"), item.get("order", 0)))
-        index = next((i for i, item in enumerate(ordered) if item["id"] == item_id), -1)
-        other = index + direction
-        if index < 0 or other < 0 or other >= len(ordered):
-            return
-        if bool(ordered[index].get("pinned")) != bool(ordered[other].get("pinned")):
-            return
-        ordered[index]["order"], ordered[other]["order"] = ordered[other].get("order", 0), ordered[index].get("order", 0)
-        self._write(data)
+        with self.lock:
+            data = self._read()
+            items = data["bots"] if kind == "bot" else data["projects"]
+            ordered = sorted(items, key=lambda item: (not item.get("pinned"), item.get("order", 0)))
+            index = next((i for i, item in enumerate(ordered) if item["id"] == item_id), -1)
+            other = index + direction
+            if index < 0 or other < 0 or other >= len(ordered):
+                return
+            if bool(ordered[index].get("pinned")) != bool(ordered[other].get("pinned")):
+                return
+            ordered[index]["order"], ordered[other]["order"] = ordered[other].get("order", 0), ordered[index].get("order", 0)
+            self._write(data)
 
     def remember(self, bot_id: str, text: str) -> list[str]:
-        data = self._read()
-        memory: list[str] = []
-        for bot in data["bots"]:
-            if bot["id"] == bot_id and text.strip():
-                bot["memory"].append(text.strip())
-                memory = bot["memory"]
-        self._write(data)
-        return memory
+        with self.lock:
+            data = self._read()
+            memory: list[str] = []
+            for bot in data["bots"]:
+                if bot["id"] == bot_id and text.strip():
+                    bot["memory"].append(text.strip())
+                    memory = bot["memory"]
+            self._write(data)
+            return memory
 
     def add_project(self, name: str, icon: str = "▣") -> dict:
-        data = self._read()
-        project = {"id": self._next(data, "p"), "name": name.strip(), "icon": (icon or "▣")[:4], "pinned": False, "order": len(data["projects"])}
-        data["projects"].append(project)
-        self._write(data)
-        return project
+        with self.lock:
+            data = self._read()
+            project = {"id": self._next(data, "p"), "name": name.strip(), "icon": (icon or "▣")[:4], "pinned": False, "order": len(data["projects"])}
+            data["projects"].append(project)
+            self._write(data)
+            return project
 
     def open_chat(self, bot_id: str, project_id: str = "") -> dict:
-        """Start a new discussion for this bot. The bot's earlier discussions stay as they are.
+        with self.lock:
+            """Start a new discussion for this bot. The bot's earlier discussions stay as they are.
 
-        If this bot already has an empty discussion in the same project, that one is reused,
-        so clicking "Nouvelle discussion" twice does not pile up empty discussions.
-        """
-        data = self._read()
-        if not any(bot["id"] == bot_id for bot in data["bots"]):
-            raise LookupError("Ce bot n'existe plus.")
-        for chat in reversed(data["chats"]):
-            if (
-                chat.get("bot_id") == bot_id
-                and (chat.get("project_id") or "") == (project_id or "")
-                and not chat.get("messages")
-            ):
-                return chat
-        chat = {
-            "id": self._next(data, "c"),
-            "bot_id": bot_id,
-            "project_id": project_id,
-            "title": "",
-            "updated_at": int(time.time()),
-            "unread": False,
-            "messages": [],
-        }
-        data["chats"].append(chat)
-        self._write(data)
-        return chat
+            If this bot already has an empty discussion in the same project, that one is reused,
+            so clicking "Nouvelle discussion" twice does not pile up empty discussions.
+            """
+            data = self._read()
+            if not any(bot["id"] == bot_id for bot in data["bots"]):
+                raise LookupError("Ce bot n'existe plus.")
+            for chat in reversed(data["chats"]):
+                if (
+                    chat.get("bot_id") == bot_id
+                    and (chat.get("project_id") or "") == (project_id or "")
+                    and not chat.get("messages")
+                ):
+                    return chat
+            chat = {
+                "id": self._next(data, "c"),
+                "bot_id": bot_id,
+                "project_id": project_id,
+                "title": "",
+                "updated_at": int(time.time()),
+                "unread": False,
+                "messages": [],
+            }
+            data["chats"].append(chat)
+            self._write(data)
+            return chat
 
     def chat(self, chat_id: str) -> dict | None:
         for chat in self._read()["chats"]:
@@ -290,6 +305,10 @@ class Studio:
         ]
 
     def add_message(self, chat_id: str, role: str, text: str) -> None:
+        with self.lock:
+            self._add_message(chat_id, role, text)
+
+    def _add_message(self, chat_id: str, role: str, text: str) -> None:
         data = self._read()
         for chat in data["chats"]:
             if chat["id"] != chat_id:
@@ -310,22 +329,167 @@ class Studio:
                 data["notices"] = data["notices"][-30:]
         self._write(data)
 
-    def mark_read(self, chat_id: str) -> None:
-        data = self._read()
-        for chat in data["chats"]:
-            if chat["id"] == chat_id:
+    @staticmethod
+    def _split_pending(chat: dict) -> tuple[list[dict], list[dict]]:
+        """Messages already answered, then the user messages still waiting for a reply."""
+        messages = chat.get("messages", [])
+        cut = len(messages)
+        while cut > 0:
+            message = messages[cut - 1]
+            if message.get("role") == "user" and message.get("pending"):
+                cut -= 1
+            else:
+                break
+        return messages[:cut], messages[cut:]
+
+    @staticmethod
+    def _public(chat: dict) -> dict:
+        out = dict(chat)
+        out.pop("queue_error", None)
+        out["messages"] = [dict(m) for m in chat.get("messages", [])]
+        out["queue"] = {
+            "state": chat.get("queue") or "",
+            "error": chat.get("queue_error") or "",
+            "pending": len(Studio._split_pending(chat)[1]),
+        }
+        return out
+
+    def chat_view(self, chat_id: str) -> dict | None:
+        with self.lock:
+            chat = self.chat(chat_id)
+            return self._public(chat) if chat else None
+
+    def enqueue(self, chat_id: str, text: str) -> dict | None:
+        """Keep a user message right away, marked as waiting for the reply."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                chat["messages"].append({"role": "user", "text": text, "pending": True})
+                chat["updated_at"] = int(time.time())
+                if not chat["title"]:
+                    chat["title"] = text[:48]
                 chat["unread"] = False
-        for notice in data.get("notices", []):
-            if notice.get("chat_id") == chat_id:
-                notice["unread"] = False
-        self._write(data)
+                if chat.get("queue") == "error":
+                    chat["queue"] = ""
+                    chat["queue_error"] = ""
+                self._write(data)
+                return self._public(chat)
+            return None
+
+    def claim(self, chat_id: str) -> bool:
+        """Take this discussion's queue if nobody is answering it yet."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id:
+                    if chat.get("queue") in ("busy", "error"):
+                        return False
+                    if not self._split_pending(chat)[1]:
+                        return False
+                    chat["queue"] = "busy"
+                    self._write(data)
+                    return True
+            return False
+
+    def batch(self, chat_id: str) -> tuple[list[dict], list[str]]:
+        """History before the waiting messages, and the waiting messages in order."""
+        with self.lock:
+            chat = self.chat(chat_id) or {"messages": []}
+            before, pending = self._split_pending(chat)
+            history = [
+                {"role": m.get("role"), "text": m.get("text", "")}
+                for m in before
+                if m.get("role") in ("user", "assistant")
+            ]
+            return history, [str(m.get("text", "")) for m in pending]
+
+    def finish_batch(self, chat_id: str, count: int, reply: str) -> bool:
+        """Write the single reply if no new message arrived since the batch was read.
+
+        Returns True when the reply was written, False when newer messages joined the batch.
+        """
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                pending = self._split_pending(chat)[1]
+                if len(pending) != count:
+                    return False
+                for message in pending:
+                    message.pop("pending", None)
+                chat["messages"].append({"role": "assistant", "text": reply})
+                chat["updated_at"] = int(time.time())
+                chat["unread"] = True
+                chat["queue"] = ""
+                chat["queue_error"] = ""
+                data.setdefault("notices", []).append({
+                    "id": "n" + str(data["seq"]),
+                    "title": chat["title"] or "AlwaysBot",
+                    "text": reply[:140],
+                    "chat_id": chat_id,
+                    "unread": True,
+                })
+                data["notices"] = data["notices"][-30:]
+                self._write(data)
+                return True
+            return True
+
+    def fail_batch(self, chat_id: str, error: str) -> None:
+        """The model could not answer. The waiting messages stay, shown with the error."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id:
+                    chat["queue"] = "error"
+                    chat["queue_error"] = error
+            self._write(data)
+
+    def release_stale(self) -> list[str]:
+        """After a restart, discussions left 'busy' are free again. Returns discussions still waiting."""
+        waiting = []
+        with self.lock:
+            data = self._read()
+            changed = False
+            for chat in data["chats"]:
+                if chat.get("queue") == "busy":
+                    chat["queue"] = ""
+                    changed = True
+                if chat.get("queue") != "error" and self._split_pending(chat)[1]:
+                    waiting.append(chat["id"])
+            if changed:
+                self._write(data)
+        return waiting
+
+    def queue_states(self) -> dict:
+        with self.lock:
+            states = {}
+            for chat in self._read()["chats"]:
+                pending = len(self._split_pending(chat)[1])
+                if pending or chat.get("queue"):
+                    states[chat["id"]] = {"state": chat.get("queue") or "", "pending": pending}
+            return states
+
+    def mark_read(self, chat_id: str) -> None:
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id:
+                    chat["unread"] = False
+            for notice in data.get("notices", []):
+                if notice.get("chat_id") == chat_id:
+                    notice["unread"] = False
+            self._write(data)
 
     def mark_unread(self, chat_id: str) -> None:
-        data = self._read()
-        for chat in data["chats"]:
-            if chat["id"] == chat_id:
-                chat["unread"] = True
-        self._write(data)
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id:
+                    chat["unread"] = True
+            self._write(data)
 
     def search(self, query: str, limit: int = 40) -> list[dict]:
         """Find bots, projects and discussions by name, title, or the text of the messages."""
@@ -392,7 +556,11 @@ class Studio:
         bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
         chats = sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True)
-        light = [{key: chat[key] for key in ("id", "bot_id", "project_id", "title", "updated_at", "unread")} for chat in chats]
+        light = [
+            {key: chat[key] for key in ("id", "bot_id", "project_id", "title", "updated_at", "unread")}
+            | {"queue": chat.get("queue") or "", "pending": len(self._split_pending(chat)[1])}
+            for chat in chats
+        ]
         unread = sum(1 for chat in chats if chat.get("unread")) + sum(1 for notice in data["notices"] if notice.get("unread"))
         return {
             "bots": bots,

@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import secrets
+import threading
 import time
 from urllib.parse import parse_qs, unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +49,53 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 offline.release(item["id"])
                 continue
             offline.finish_improvement(item["id"], cloud)
+
+    BATCH_NOTE = (
+        "L'utilisateur a envoyé plusieurs messages avant ta réponse. "
+        "Réponds une seule fois, en tenant compte de tous ces messages, dans l'ordre."
+    )
+
+    def batch_text(texts: list[str]) -> str:
+        if len(texts) == 1:
+            return texts[0]
+        parts = [BATCH_NOTE]
+        for index, text in enumerate(texts, 1):
+            parts.append("Message " + str(index) + " :\n" + text)
+        return "\n\n".join(parts)
+
+    def answer_queue(chat_id: str) -> None:
+        """Answer the waiting messages of one discussion together, with a single reply.
+
+        Messages that arrive while the model is answering join the same batch:
+        the reply in progress is dropped and the model is asked again with all of them.
+        """
+        while True:
+            history, texts = studio.batch(chat_id)
+            if not texts:
+                return
+            brief = studio.bot_brief(chat_id)
+            try:
+                reply = bot.chat(batch_text(texts), brief, history)
+            except ProviderError as exc:
+                _history, latest = studio.batch(chat_id)
+                if len(latest) != len(texts):
+                    continue
+                studio.fail_batch(chat_id, str(exc))
+                return
+            except Exception as exc:  # keep the messages, show what happened
+                studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__)
+                return
+            if studio.finish_batch(chat_id, len(texts), reply):
+                inbox.touch(chat_id, texts[-1][:80], int(time.time()))
+                improve_pending()
+                return
+
+    def kick(chat_id: str) -> None:
+        if studio.claim(chat_id):
+            threading.Thread(target=answer_queue, args=(chat_id,), daemon=True).start()
+
+    for waiting_chat in studio.release_stale():
+        kick(waiting_chat)
 
     def _project_exists(project_id: str) -> bool:
         return any(item["id"] == project_id for item in studio.view()["projects"])
@@ -176,7 +224,11 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 for part in query.split("&"):
                     if part.startswith("id="):
                         chat_id = unquote(part[3:])
-                self._send(200, {"chat": studio.chat(chat_id)})
+                chat = studio.chat_view(chat_id)
+                if chat and chat["queue"]["pending"] and not chat["queue"]["state"]:
+                    kick(chat_id)
+                    chat = studio.chat_view(chat_id)
+                self._send(200, {"chat": chat})
                 return
             if path == "/v1/inbox":
                 self._send(200, {"items": inbox.visible()})
@@ -388,10 +440,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             studio.add_message(chat_id, "assistant", local_reply)
                         self._send(200, {"status": mode, "reply": local_reply})
                         return
-                    reply = bot.chat(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")))
+                    chat_id = str(body.get("chat_id") or "")
+                    if chat_id and studio.chat(chat_id) is not None:
+                        # Kept at once, then answered together with the other messages
+                        # of this discussion that are still waiting for a reply.
+                        chat = studio.enqueue(chat_id, text)
+                        kick(chat_id)
+                        self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id) or chat, "offline": offline.state()})
+                        return
+                    reply = bot.chat(text, studio.bot_brief(chat_id), studio.history(chat_id))
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
-                    chat_id = str(body.get("chat_id") or "")
                     if chat_id:
                         studio.add_message(chat_id, "user", text)
                         studio.add_message(chat_id, "assistant", reply)

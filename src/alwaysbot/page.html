@@ -63,6 +63,15 @@
   .empty { min-height: 100%; display: grid; place-items: center; text-align: center; }
   .bubble { max-width: 760px; margin: 0 auto 14px; line-height: 1.5; white-space: pre-wrap; }
   .bubble.user { background: #1c1c1c; border-radius: 18px; padding: 12px 14px; width: fit-content; margin-left: auto; }
+  .bubble.user.waiting { opacity: .72; }
+  .bubble.thinking { color: #9a9a9a; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .bubble.thinking .dots { display: inline-flex; gap: 3px; }
+  .bubble.thinking .dots i { width: 5px; height: 5px; border-radius: 50%; background: #9a9a9a; animation: blink 1.2s infinite ease-in-out; }
+  .bubble.thinking .dots i:nth-child(2) { animation-delay: .2s; }
+  .bubble.thinking .dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  .bubble.reply-error { color: #ff9b8a; font-size: 14px; }
+  .queue-mark { color: #9a9a9a; font-size: 12px; white-space: nowrap; }
   #composer { display: flex; gap: 8px; align-items: center; width: min(760px, calc(100% - 24px)); margin: 0 auto 12px; background: #161616; border-radius: 26px; padding: 6px 8px 6px 14px; }
   #composer input { flex: 1; background: transparent; border: 0; font-size: 16px; padding: 10px 0; }
   #composer input:focus { outline: none; }
@@ -521,6 +530,7 @@ function paintSide() {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !isBlank(chat));
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
+      (studio.chats.some((chat) => chat.bot_id === bot.id && chat.pending && chat.queue !== "error") ? '<span class="queue-mark" title="En attente de réponse">…</span>' : '') +
       (unread ? '<span class="dot"></span>' : '') +
       '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
   };
@@ -537,7 +547,7 @@ function paintSide() {
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -915,10 +925,13 @@ async function openChat(id, query) {
   log.innerHTML = "";
   if (!chat.messages.length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
   hitQuery = query || "";
-  chat.messages.forEach((message) => addLine(message.role, message.text));
+  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending));
+  paintQueue(chat);
   showHits();
+  chatPrint[chat.id] = printOf(chat);
   await api("/v1/chats/read", {id});
   await load();
+  watch(chat.id);
 }
 function chatMarks() { return Array.from(log.querySelectorAll("mark")); }
 function showHits() {
@@ -1060,15 +1073,97 @@ async function openProject(id) {
     });
   });
 }
-function addLine(role, text) {
+function addLine(role, text, waiting) {
   const empty = log.querySelector(".empty");
   if (empty) empty.remove();
   const div = document.createElement("div");
-  div.className = "bubble" + (role === "user" ? " user" : "");
+  div.className = "bubble" + (role === "user" ? " user" : "") + (waiting ? " waiting" : "");
   if (hitQuery) div.innerHTML = highlight(text, hitQuery);
   else div.textContent = text;
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
+  return div;
+}
+/* Messages sent before the reply wait in their own discussion's queue on the server. */
+const chatPrint = {};
+const watching = new Set();
+const sending = {};
+function queueOf(chat) {
+  const queue = (chat && chat.queue) || {};
+  const pending = (chat && chat.messages ? chat.messages : []).filter((message) => message.pending).length;
+  return {state: queue.state || "", error: queue.error || "", pending: Math.max(pending, queue.pending || 0)};
+}
+function printOf(chat) {
+  const queue = queueOf(chat);
+  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending]), queue.state, queue.error, sending[chat.id] || 0]);
+}
+function paintQueue(chat) {
+  log.querySelectorAll(".queue-note").forEach((node) => node.remove());
+  const queue = queueOf(chat);
+  const local = sending[chat.id] || 0;
+  if (queue.state === "error") {
+    const div = document.createElement("div");
+    div.className = "bubble reply-error queue-note";
+    div.textContent = "Pas de réponse : " + (queue.error || "le modèle n'a pas répondu.") + " Tes messages sont gardés. Envoie un nouveau message pour réessayer.";
+    log.appendChild(div);
+    return;
+  }
+  if (!queue.pending && !local) return;
+  const count = queue.pending + (queue.pending ? 0 : local);
+  const div = document.createElement("div");
+  div.className = "bubble thinking queue-note";
+  div.setAttribute("role", "status");
+  const label = count > 1 ? count + " messages en attente de réponse · ils seront traités ensemble" : "En attente de réponse…";
+  div.innerHTML = '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span></span>';
+  div.lastChild.textContent = label;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function repaintChat(chat) {
+  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  const before = log.scrollTop;
+  log.innerHTML = "";
+  const bot = botBy(chat.bot_id);
+  if (!chat.messages.length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
+  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending));
+  paintQueue(chat);
+  showHits();
+  if (!stick) log.scrollTop = before;
+  document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
+}
+function viewing(chatId) { return view.kind === "chat" && current && current.id === chatId; }
+async function watch(chatId) {
+  if (watching.has(chatId)) return;
+  watching.add(chatId);
+  let misses = 0;
+  try {
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      let chat = null;
+      try { chat = (await api("/v1/chats?id=" + encodeURIComponent(chatId))).chat; } catch (error) { chat = null; }
+      if (!chat) { misses += 1; if (misses > 5) return; continue; }
+      misses = 0;
+      const queue = queueOf(chat);
+      const print = printOf(chat);
+      if (viewing(chatId) && chatPrint[chatId] !== print) {
+        const hadReply = current.messages.length && current.messages[current.messages.length - 1].role === "assistant";
+        current = chat;
+        repaintChat(chat);
+        chatPrint[chatId] = print;
+        const last = chat.messages[chat.messages.length - 1];
+        if (last && last.role === "assistant" && !hadReply) await api("/v1/chats/read", {id: chatId});
+      }
+      const busy = queue.pending > 0 && queue.state !== "error";
+      if (!busy && !(sending[chatId] > 0)) {
+        await load();
+        return;
+      }
+      if (!viewing(chatId) && !busy) { await load(); return; }
+      await load();
+    }
+  } finally {
+    watching.delete(chatId);
+  }
 }
 function openCreate(kind) {
   creating = kind;
@@ -1158,10 +1253,33 @@ document.getElementById("composer").onsubmit = async (event) => {
   const input = document.getElementById("message");
   const text = input.value.trim();
   if (!text || !current) return;
+  const chatId = current.id;
   input.value = "";
-  addLine("user", text);
-  const data = await api("/v1/chat", {message: text, thread: current.id, chat_id: current.id, offline: !navigator.onLine});
-  addLine("assistant", data.reply || data.error || "");
+  const line = addLine("user", text, true);
+  sending[chatId] = (sending[chatId] || 0) + 1;
+  if (viewing(chatId)) paintQueue(current);
+  let data = {};
+  try {
+    data = await api("/v1/chat", {message: text, thread: chatId, chat_id: chatId, offline: !navigator.onLine});
+  } catch (error) {
+    data = {error: "Message non envoyé. Vérifie la connexion."};
+  }
+  sending[chatId] = Math.max(0, (sending[chatId] || 1) - 1);
+  if (data.status === "queued") {
+    if (viewing(chatId) && data.chat) {
+      current = data.chat;
+      repaintChat(data.chat);
+      chatPrint[chatId] = printOf(data.chat);
+    }
+    await load();
+    watch(chatId);
+    return;
+  }
+  line.classList.remove("waiting");
+  if (viewing(chatId)) {
+    log.querySelectorAll(".queue-note").forEach((node) => node.remove());
+    addLine("assistant", data.reply || data.error || "");
+  }
   await load();
 };
 async function load() {
