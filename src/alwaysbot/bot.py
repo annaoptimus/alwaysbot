@@ -12,6 +12,8 @@ from alwaysbot.memory import Memory
 from alwaysbot.provider import complete, model_label, start_meter, take_meter
 from alwaysbot.linux_env import LinuxEnvs
 from alwaysbot.tools import MAX_STEPS, TOOL_SPECS, describe_step, execute
+from alwaysbot.tools import redact as hide_patterns
+from alwaysbot.vault import Vault, Vaults, migrate_model_config
 
 TOOL_GUIDE = """Tu peux coder dans ton propre dossier, comme un assistant de code. Outils, uniquement dans ton dossier :
 - list_dir(path) : lister un dossier.
@@ -47,13 +49,21 @@ class Bot:
         self.config = load_config(config_path)
         self.name = self.config.get("name") or "bot"
         self.home = Path(home)
+        primary = Vault.for_home(self.home)
+        # A second bot can use another folder but the same config. The keys stay with the config.
+        config_home = Path(config_path).resolve().parent
+        extras = []
+        if config_home != self.home.resolve():
+            extras.append(Vault.for_home(config_home))
+        self.vault = Vaults(primary, extras)
+        migrate_model_config(self.config, Path(config_path), self.vault)
         self.memory = Memory(self.home / "bots" / self.name / "memory")
         self.workspace = self.home / "bots" / self.name / "workspace"
         self.workspace.mkdir(parents=True, exist_ok=True)
         instructions = (self.config.get("instructions") or "").strip()
         system_path = self.memory.root / "system.md"
         if instructions and not system_path.read_text(encoding="utf-8").strip():
-            self.memory.write_stable("system.md", instructions)
+            self.memory.write_stable("system.md", self.vault.redact(instructions))
         tools_path = self.memory.root / "tools.md"
         stored = tools_path.read_text(encoding="utf-8").strip()
         # The guide is also sent in the system prompt on every message (see _context), so older
@@ -188,10 +198,10 @@ class Bot:
                     "content": "Limite d'outils atteinte. N'appelle plus d'outil : résume ce que tu as fait, "
                                "ce qui marche et ce qui reste à faire.",
                 })
-            message, used = complete(route_targets(self.config), messages, **kwargs)
+            message, used = complete(route_targets(self.config), messages, vault=self.vault, **kwargs)
             tool_calls = message.get("tool_calls") or []
             if not tool_calls or kwargs["tools"] is None:
-                reply = message.get("content") or ""
+                reply = self.vault.redact(message.get("content") or "")
                 if not reply and steps:
                     reply = "J'ai utilisé mes outils, voici ce que j'ai fait (voir les étapes)."
                 break
@@ -211,7 +221,7 @@ class Bot:
                     args = {}
                 started = time.monotonic()
                 result = self._run_tool(name, args, agent_id)
-                steps.append(describe_step(name, args, result, time.monotonic() - started))
+                steps.append(describe_step(name, self.vault.redact_data(args), result, time.monotonic() - started))
                 messages.append(
                     {
                         "role": "tool",
@@ -226,8 +236,8 @@ class Bot:
         reply = Reply(reply, model_label(used))
         reply.steps = steps[:MAX_STEPS]
         if history is None:
-            self.memory.add_turn("user", text)
-            self.memory.add_turn("assistant", reply)
+            self.memory.add_turn("user", self.vault.redact(text))
+            self.memory.add_turn("assistant", self.vault.redact(str(reply)))
         return reply
 
     def _run_tool(self, name: str, args: dict, agent_id: str) -> str:
@@ -242,9 +252,11 @@ class Bot:
                     self.linux.run(agent, command, timeout=timeout) if timeout else self.linux.run(agent, command)
                 )
             remembered = self._agent_memory(create=True) if name == "remember" else None
-            return str(execute(name, args, folder, remembered or self.memory, runner=runner))
+            call_args = self.vault.redact_data(args) if name == "remember" else args
+            result = str(execute(name, call_args, folder, remembered or self.memory, runner=runner))
+            return self.vault.redact(hide_patterns(result))
         except Exception as exc:  # the reply goes on, the model sees what went wrong
-            return "error: " + (str(exc) or exc.__class__.__name__)
+            return self.vault.redact("error: " + (str(exc) or exc.__class__.__name__))
 
     def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
         """Answer without the online model, from memory on this device."""
@@ -262,12 +274,12 @@ class Bot:
                 kwargs = {}
                 if self._post is not None:
                     kwargs["post"] = self._post
-                message, _target = complete([local], messages, **kwargs)
-                reply = message.get("content") or ""
+                message, _target = complete([local], messages, vault=self.vault, **kwargs)
+                reply = self.vault.redact(message.get("content") or "")
                 if reply:
                     reply = Reply(reply, "Sur cet appareil")
                     if history is None:
-                        self.memory.add_turn("user", text)
+                        self.memory.add_turn("user", self.vault.redact(text))
                         self.memory.add_turn("assistant", reply)
                     return reply
             except Exception:
@@ -279,11 +291,11 @@ class Bot:
             reply = "Réponse sur cet appareil, d'après la mémoire :\n" + lines
         else:
             reply = "Réponse sur cet appareil. J'ai noté : " + text
-        reply = Reply(reply)
+        reply = Reply(self.vault.redact(reply))
         if history is None:
-            self.memory.add_turn("user", text)
+            self.memory.add_turn("user", self.vault.redact(text))
             self.memory.add_turn("assistant", reply)
         return reply
 
     def remember(self, text: str) -> str:
-        return self.memory.add_node("fact", text)
+        return self.memory.add_node("fact", self.vault.redact(text))

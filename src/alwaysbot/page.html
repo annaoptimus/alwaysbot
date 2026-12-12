@@ -622,6 +622,23 @@
     .mem-add button, .mem-del, .mem-link-form button { min-height: 40px; }
     .mem-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   }
+  .vault { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; }
+  .vault p { margin: 0; line-height: 1.45; }
+  .vault form { display: grid; gap: 10px; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 14px; }
+  .vault label { display: grid; gap: 6px; font-size: 14px; color: #cfcfcf; }
+  .vault input { width: 100%; background: #0f0f0f; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; color: #eee; }
+  .vault input:focus { outline: none; border-color: #555; }
+  .vault form button, .vault .row button { border: 0; border-radius: 999px; padding: 8px 14px; min-height: 44px; }
+  .vault form button { background: #f3f3f3; color: #111; justify-self: start; }
+  .vault .row { background: #141414; }
+  .vault .row button { background: #3a2424; color: #ffb3a6; margin-left: auto; }
+  @media (max-width: 560px) {
+    .vault { gap: 12px; }
+    .vault form { padding: 12px; }
+    .vault form button, .vault .row button { width: 100%; margin-left: 0; }
+    .vault .row { flex-wrap: wrap; align-items: flex-start; }
+    .vault .row .grow { white-space: normal; overflow-wrap: anywhere; }
+  }
 </style>
 </head>
 <body>
@@ -1569,6 +1586,7 @@ function paintSide() {
     '<button class="new" id="new-chat" type="button">+ Nouvelle discussion</button>' +
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
+    (isOwner() ? '<button class="new" id="open-vault" type="button">Coffre</button>' : '') +
     (isOwner() ? '<button class="new" id="open-machines" type="button">Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
@@ -1620,6 +1638,7 @@ function bindSide() {
   bind("#new-chat", "onclick", () => () => openNewChat());
   bind("#open-library", "onclick", () => () => showLibrary());
   bind("#open-connectors", "onclick", () => () => showConnectors());
+  bind("#open-vault", "onclick", () => () => showVault());
   bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
   bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
@@ -1755,6 +1774,62 @@ async function showConnectors() {
     button.onclick = async () => {
       await api("/v1/connectors/disconnect", {id: button.dataset.off});
       showConnectors();
+    };
+  });
+}
+async function showVault() {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "vault", id: ""};
+  paintPauseBanner();
+  document.getElementById("title").textContent = "Coffre";
+  const data = await api("/v1/vault");
+  if (data.error) {
+    log.innerHTML = '<div class="empty"><div><h1>Coffre</h1><p class="muted">' + escapeHtml(data.error) + '</p></div></div>';
+    return;
+  }
+  const secrets = data.secrets || [];
+  const rows = secrets.map((item) =>
+    '<div class="row" data-vault-name="' + escapeHtml(item.name) + '">' +
+    '<span class="grow">' + escapeHtml(item.name) + '</span>' +
+    '<button type="button" data-vault-del="' + escapeHtml(item.name) + '">Supprimer</button></div>'
+  ).join("");
+  log.innerHTML = '<div class="vault">' +
+    '<p class="muted">Les clés et les jetons restent chiffrés sur cet ordinateur. La valeur n’est jamais réaffichée, ni envoyée au modèle.</p>' +
+    '<form id="vault-form">' +
+    '<label>Nom<input id="vault-name" name="name" autocomplete="off" maxlength="80" required aria-label="Nom du secret"></label>' +
+    '<label>Valeur<input id="vault-value" name="value" type="password" autocomplete="new-password" required aria-label="Valeur du secret"></label>' +
+    '<button type="submit" id="vault-save">Ajouter</button>' +
+    '</form>' +
+    (rows ? rows : '<p class="muted">Aucun secret pour l’instant.</p>') +
+    '</div>';
+  const nameInput = document.getElementById("vault-name");
+  const valueInput = document.getElementById("vault-value");
+  const saveButton = document.getElementById("vault-save");
+  const known = secrets.map((item) => item.name);
+  nameInput.oninput = () => {
+    saveButton.textContent = known.includes(nameInput.value.trim()) ? "Remplacer" : "Ajouter";
+  };
+  document.getElementById("vault-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    const value = valueInput.value;
+    if (!name || !value) { toast("Indique un nom et une valeur."); return; }
+    const replacing = known.includes(name);
+    valueInput.value = "";
+    const saved = await api("/v1/vault", {name, value});
+    if (saved.error) { toast(saved.error); return; }
+    toast(replacing ? "Secret remplacé. La valeur n’est plus affichée." : "Secret ajouté. La valeur n’est plus affichée.");
+    showVault();
+  };
+  log.querySelectorAll("[data-vault-del]").forEach((button) => {
+    button.onclick = async () => {
+      const saved = await api("/v1/vault/delete", {name: button.dataset.vaultDel});
+      if (saved.error) { toast(saved.error); return; }
+      toast("Secret supprimé.");
+      showVault();
     };
   });
 }

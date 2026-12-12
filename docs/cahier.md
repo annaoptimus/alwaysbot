@@ -59,7 +59,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Skills : finance, comptabilité, e-commerce, dropshipping, et construction d'un système du genre d'Odoo.
 - [x] Mémoire en graphe, qu'on peut voir.
 - [x] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
-- [ ] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
+- [x] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
 - [ ] Sauvegarde régulière, et restauration.
 - [ ] Journal : invitations, dépenses, envois.
 - [ ] Effacer les données d'une personne, en gardant la comptabilité le temps légal.

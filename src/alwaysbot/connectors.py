@@ -9,6 +9,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from alwaysbot.vault import Vault
+
 CATALOG = [
     {"id": "gmail", "name": "Gmail", "icon": "✉️", "ready": True, "hint": "Fenêtre Google. Le mot de passe ne passe pas par ici."},
     {"id": "calendar", "name": "Google Agenda", "icon": "📅", "ready": True, "hint": "Même fenêtre Google que Gmail, lecture seule."},
@@ -31,19 +33,50 @@ SLACK_REDIRECT = "http://127.0.0.1:8787/oauth/slack"
 # Read-only bot scopes: list channels, read their history, see names and the workspace.
 SLACK_SCOPES = "channels:read,channels:history,groups:read,groups:history,users:read,team:read"
 
+# Values that must never sit in connectors.json. They live in the vault.
+SECRET_FIELDS = {"token", "refresh_token", "access_token", "id_token", "client_secret", "api_key", "secret", "password"}
+
+
+def _secret_name(service: str, field: str) -> str:
+    return "connector:" + service + ":" + field
+
 
 class Connectors:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, vault: Vault | None = None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.vault = vault or Vault.for_home(self.path.parent)
         if not self.path.exists():
             self.path.write_text("{}", encoding="utf-8")
+        self._migrate()
 
     def _read(self) -> dict:
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _write(self, data: dict) -> None:
         self.path.write_text(json.dumps(data), encoding="utf-8")
+
+    def _migrate(self) -> None:
+        """Move tokens already saved in clear JSON into the vault."""
+        try:
+            data = self._read()
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+        changed = False
+        for service, fields in data.items():
+            if not isinstance(fields, dict):
+                continue
+            for key, value in list(fields.items()):
+                if key in SECRET_FIELDS and isinstance(value, str) and value:
+                    ref = _secret_name(str(service), key)
+                    if not self.vault.has(ref):
+                        self.vault.put(ref, value)
+                    fields[key] = True
+                    changed = True
+        if changed:
+            self._write(data)
 
     def catalog(self) -> list[dict]:
         saved = self._read()
@@ -58,16 +91,45 @@ class Connectors:
         if service not in {item["id"] for item in CATALOG if item["ready"]}:
             raise ValueError("Ce connecteur n'est pas encore disponible.")
         data = self._read()
-        data[service] = {key: str(value) for key, value in fields.items() if value}
+        current = data.get(service)
+        if not isinstance(current, dict):
+            current = {}
+        for key, value in fields.items():
+            if value is None or value == "":
+                continue
+            if key in SECRET_FIELDS:
+                self.vault.put(_secret_name(service, key), str(value))
+                current[key] = True
+            else:
+                current[key] = str(value)
+        data[service] = current
         self._write(data)
 
     def disconnect(self, service: str) -> None:
         data = self._read()
-        data.pop(service, None)
+        fields = data.pop(service, None)
         self._write(data)
+        if isinstance(fields, dict):
+            for key in fields:
+                if key in SECRET_FIELDS:
+                    self.vault.delete(_secret_name(service, key))
 
     def fields(self, service: str) -> dict:
-        return self._read().get(service, {})
+        raw = self._read().get(service, {})
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for key, value in raw.items():
+            if key in SECRET_FIELDS:
+                if value is True or (isinstance(value, str) and value):
+                    stored = self.vault.get(_secret_name(service, key))
+                    if stored:
+                        out[key] = stored
+                    elif isinstance(value, str):
+                        out[key] = value
+            elif value is not True:
+                out[key] = value
+        return out
 
 
 def google_scope(service: str) -> str:

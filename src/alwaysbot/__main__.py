@@ -37,6 +37,7 @@ from alwaysbot.projects import Board
 from alwaysbot.routines import BRUSSELS as ROUTINE_TZ, Routines
 from alwaysbot.provider import ProviderError
 from alwaysbot.studio import OWNER, Studio
+from alwaysbot.vault import absorb_env, check_name
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")
 SW = """/* AlwaysBot notifications. No push server: the page asks this worker to show a reply
@@ -374,11 +375,21 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
     threading.Thread(target=watch_bots, daemon=True).start()
 
+    def credential(name: str) -> str:
+        """A secret the server may use. The value comes from the vault, then from the environment."""
+        found = bot.vault.get(name)
+        return found or os.environ.get(name, "")
+
+    def clean(text: str) -> str:
+        """Mask vault secrets before a text is stored, shown, or sent on to the model."""
+        return bot.vault.redact(str(text or ""))
+
     def offline_now(body: dict) -> bool:
         return bool(body.get("offline")) or not offline.state()["online"]
 
     def offline_message(text: str, chat_id: str, thread: str, actor: str = "") -> tuple[int, dict]:
         """A message sent while there is no network, handled according to the offline mode."""
+        text = clean(text)
         mode = offline.mode_for(actor)
         if chat_id:
             thread = chat_id
@@ -426,9 +437,16 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, payload: dict, content_type: str = "application/json; charset=utf-8", headers: dict | None = None) -> None:
             if content_type.startswith("application/json"):
-                raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                raw = bot.vault.redact(json.dumps(payload, ensure_ascii=False)).encode("utf-8")
+            elif isinstance(payload, bytes):
+                raw = payload
+            elif payload is PAGE or payload is SW:
+                # The app shell is static. Secret values are masked in the data, not in this file.
+                raw = str(payload).encode("utf-8")
+            elif isinstance(payload, str):
+                raw = bot.vault.redact(payload).encode("utf-8")
             else:
-                raw = payload if isinstance(payload, bytes) else str(payload).encode("utf-8")
+                raw = bot.vault.redact(str(payload)).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             for key, value in (headers or {}).items():
@@ -515,7 +533,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 try:
                     tokens = exchange_google_code(
                         os.environ.get("GOOGLE_CLIENT_ID", ""),
-                        os.environ.get("GOOGLE_CLIENT_SECRET", ""),
+                        credential("GOOGLE_CLIENT_SECRET"),
                         code,
                         verifier,
                     )
@@ -552,7 +570,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 try:
                     data = exchange_slack_code(
                         os.environ.get("SLACK_CLIENT_ID", ""),
-                        os.environ.get("SLACK_CLIENT_SECRET", ""),
+                        credential("SLACK_CLIENT_SECRET"),
                         code,
                     )
                 except Exception:
@@ -641,6 +659,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
                 return
+            if path == "/v1/vault":
+                self._send(200, {"secrets": bot.vault.public_list()})
+                return
             if path == "/v1/hosts":
                 self._send(200, pool.view())
                 return
@@ -678,7 +699,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     return
                 if service == "slack":
                     client_id = os.environ.get("SLACK_CLIENT_ID", "")
-                    client_secret = os.environ.get("SLACK_CLIENT_SECRET", "")
+                    client_secret = credential("SLACK_CLIENT_SECRET")
                     missing = [key for key, value in (("SLACK_CLIENT_ID", client_id), ("SLACK_CLIENT_SECRET", client_secret)) if not value]
                     if missing:
                         self._send(200, "La fenêtre Slack n'est pas encore branchée. Il manque " + " et ".join(missing) + " dans le fichier .env.", "text/plain; charset=utf-8")
@@ -888,7 +909,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         if path.endswith("/delete"):
                             memory = studio.remove_project_memory(str(body.get("project") or ""), me, int(body.get("index")))
                         else:
-                            memory = studio.add_project_memory(str(body.get("project") or ""), me, str(body.get("text") or ""))
+                            memory = studio.add_project_memory(str(body.get("project") or ""), me, clean(str(body.get("text") or "")))
                     except PermissionError as exc:
                         self._send(403, {"error": str(exc)})
                         return
@@ -903,7 +924,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if path == "/v1/rooms":
                     try:
                         room, pending = studio.room_post(
-                            str(body.get("project") or ""), me, str(body.get("text") or ""), str(body.get("parent") or "")
+                            str(body.get("project") or ""), me, clean(str(body.get("text") or "")), str(body.get("parent") or "")
                         )
                     except PermissionError as exc:
                         self._send(403, {"error": str(exc)})
@@ -1180,6 +1201,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     studio.mark_unread(str(body.get("id") or ""))
                     self._send(200, {"ok": True})
                     return
+                if path == "/v1/vault":
+                    try:
+                        name = check_name(str(body.get("name") or ""))
+                        bot.vault.put(name, str(body.get("value") or ""))
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"ok": True, "secrets": bot.vault.public_list()})
+                    return
+                if path == "/v1/vault/delete":
+                    name = " ".join(str(body.get("name") or "").split())
+                    if not bot.vault.delete(name):
+                        self._send(404, {"error": "Ce secret n'existe pas."})
+                        return
+                    self._send(200, {"ok": True, "secrets": bot.vault.public_list()})
+                    return
                 if path == "/v1/connectors/disconnect":
                     connectors.disconnect(str(body.get("id") or ""))
                     self._send(200, {"connectors": connectors.catalog()})
@@ -1248,7 +1285,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             studio.take_draft(chat_id)
                             chat = studio.chat_view(chat_id)
                         else:
-                            chat = studio.set_draft(chat_id, str(body.get("text") or ""))
+                            chat = studio.set_draft(chat_id, clean(str(body.get("text") or "")))
                     except LookupError as exc:
                         self._send(404, {"error": str(exc)})
                         return
@@ -1269,7 +1306,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": "Il n'y a pas de brouillon dans cette discussion."})
                         return
                     if not offline_now(body):
-                        studio.enqueue(chat_id, text)
+                        studio.enqueue(chat_id, clean(text))
                         kick(chat_id)
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id), "offline": offline.state()})
                         return
@@ -1284,7 +1321,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(status, payload)
                     return
                 if path == "/v1/chat":
-                    text = str(body.get("message") or "").strip()
+                    text = clean(str(body.get("message") or "").strip())
                     if not text:
                         self._send(400, {"error": "message is required"})
                         return
@@ -1306,7 +1343,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     if chat_id and studio.chat(chat_id) is not None:
                         # Kept at once, then answered together with the other messages
                         # of this discussion that are still waiting for a reply.
-                        chat = studio.enqueue(chat_id, text)
+                        chat = studio.enqueue(chat_id, clean(text))
                         kick(chat_id)
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id) or chat, "offline": offline.state()})
                         return
@@ -1316,8 +1353,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
                     if chat_id:
-                        studio.add_message(chat_id, "user", text)
-                        studio.add_message(chat_id, "assistant", reply, getattr(reply, "model", ""), steps=getattr(reply, "steps", None))
+                        studio.add_message(chat_id, "user", clean(text))
+                        studio.add_message(chat_id, "assistant", clean(str(reply)), getattr(reply, "model", ""), steps=getattr(reply, "steps", None))
                     self._send(200, {"reply": reply, "model": getattr(reply, "model", ""), "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":
@@ -1385,7 +1422,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         known = {m.get("offline_id") for m in (studio.chat(chat_id) or {}).get("messages", [])}
                         for item in items:
                             if item["id"] not in known:
-                                studio.enqueue(chat_id, item["text"])
+                                studio.enqueue(chat_id, clean(item["text"]))
                         offline.mark_sent([item["id"] for item in items])
                         kick(chat_id)
                         chats.append(chat_id)
@@ -1457,6 +1494,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             self._send(404 if isinstance(exc, LookupError) else 400, {"error": str(exc)})
 
         def log_message(self, fmt: str, *args) -> None:
+            # Access lines are not written. If one is formatted, the secret is already masked.
+            bot.vault.redact_log(fmt, args)
             return
 
     server = ThreadingHTTPServer((host, port), Handler)
@@ -1465,8 +1504,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
 
 def main() -> None:
+    env_paths = []
+    seen = set()
     for candidate in (Path.cwd() / ".env", Path(".env")):
+        try:
+            key = str(candidate.resolve())
+        except OSError:
+            key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
         load_env_file(candidate)
+        env_paths.append(candidate)
     parser = argparse.ArgumentParser(prog="alwaysbot")
     parser.add_argument("--config", default=os.environ.get("ALWAYSBOT_CONFIG", "configs/bot.example.json"))
     parser.add_argument("--home", default=os.environ.get("ALWAYSBOT_HOME", "data"))
@@ -1481,12 +1530,17 @@ def main() -> None:
     serve.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
     bot = _bot(args)
+    for candidate in env_paths:
+        try:
+            absorb_env(candidate, bot.vault)
+        except OSError:
+            pass
     if args.command == "health":
         print(json.dumps({"ok": True, "bot": bot.name, "memory": str(bot.memory.root)}))
     elif args.command == "remember":
-        print(bot.remember(args.text))
+        print(bot.vault.redact(bot.remember(args.text)))
     elif args.command == "chat":
-        print(bot.chat(args.text))
+        print(bot.vault.redact(str(bot.chat(args.text))))
     elif args.command == "serve":
         _serve(bot, args.host, args.port)
 
