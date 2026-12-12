@@ -935,6 +935,9 @@ def inspect(home: Path, person: dict, years: int, now: float) -> dict:
             counts["photos"] += 1
         else:
             counts["files"] += 1
+    from alwaysbot.records import nominative_count
+
+    counts["mentions"] += nominative_count(home, person)
     return counts
 
 
@@ -991,6 +994,9 @@ def apply(home: Path, person: dict, years: int, now: float, prior=None) -> list[
             path.unlink()
         except OSError:
             pass
+    from alwaysbot.records import scrub_person
+
+    scrub_person(home, person)
     hits = matching_coffre(home, person)
     if hits:
         try:

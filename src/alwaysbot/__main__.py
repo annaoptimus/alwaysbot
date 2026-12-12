@@ -34,6 +34,7 @@ from alwaysbot.hosts import Pool, local_name
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.project_files import ProjectFiles
+from alwaysbot.records import Records, RecordsError, as_bool
 from alwaysbot.projects import Board
 from alwaysbot.routines import BRUSSELS as ROUTINE_TZ, Routines
 from alwaysbot.provider import ProviderError
@@ -407,6 +408,15 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         found = bot.vault.get(name)
         return found or os.environ.get(name, "")
 
+    records = Records(
+        bot.home,
+        bot.vault,
+        connectors,
+        project_files,
+        bot.coffre,
+        google_app=lambda: (os.environ.get("GOOGLE_CLIENT_ID", ""), credential("GOOGLE_CLIENT_SECRET")),
+    )
+
     def clean(text: str) -> str:
         """Mask vault secrets before a text is stored, shown, or sent on to the model."""
         return bot.vault.redact(str(text or ""))
@@ -453,6 +463,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
     def _project_exists(project_id: str, actor: str = "") -> bool:
         return any(item["id"] == project_id for item in studio.view(actor)["projects"])
+
+    def _piece_choice(actor: str, project_id: str, confidential: bool) -> tuple[int, str]:
+        project_id = str(project_id or "").strip()
+        if project_id and not _project_exists(project_id, actor):
+            return 404, "Ce projet n'existe plus."
+        if not confidential and not project_id:
+            return 400, "Choisis un projet. Les pièces vont dans ses fichiers. Coche Confidentiel pour les mettre au coffre."
+        return 0, ""
 
     def _download_name(name: str) -> str:
         import unicodedata
@@ -713,6 +731,38 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
+                return
+            if path == "/v1/records":
+                self._send(200, records.view(), headers={"Cache-Control": "no-store"})
+                return
+            if path == "/v1/records/open":
+                item_id = (parse_qs(query).get("id") or [""])[0]
+                try:
+                    self._send(200, records.open_item(item_id), headers={"Cache-Control": "no-store"})
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)}, headers={"Cache-Control": "no-store"})
+                return
+            if path == "/v1/records/file":
+                params = parse_qs(query)
+                item_id = (params.get("id") or [""])[0]
+                inline = (params.get("inline") or [""])[0] == "1"
+                try:
+                    payload, info = records.read_file(item_id)
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)}, headers={"Cache-Control": "no-store"})
+                    return
+                mime = str(info.get("type") or "application/octet-stream")
+                name = str(info.get("name") or "piece")
+                if inline and (mime in {"image/png", "image/jpeg", "image/gif", "image/webp"} or mime == "application/pdf"):
+                    disposition = _download_name(name).replace("attachment;", "inline;", 1)
+                else:
+                    disposition = _download_name(name)
+                    mime = "application/octet-stream"
+                self._send(200, payload, mime, {
+                    "Content-Disposition": disposition,
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "no-store",
+                })
                 return
             if path == "/v1/vault":
                 self._send(200, {"secrets": bot.vault.public_list()})
@@ -1409,6 +1459,105 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": str(exc)})
                         return
                     self._send(200, {"ok": True, "files": files}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/account":
+                    confidential = as_bool(body.get("confidential"))
+                    project_id = str(body.get("project") or "")
+                    code, message = _piece_choice(me, project_id, confidential)
+                    if code:
+                        self._send(code, {"error": message})
+                        return
+                    try:
+                        saved = records.connect_account(
+                            str(body.get("name") or ""),
+                            str(body.get("url") or ""),
+                            str(body.get("secret") or ""),
+                            str(body.get("username") or ""),
+                            str(body.get("auth") or "bearer"),
+                            project_id,
+                            confidential,
+                        )
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/account/remove":
+                    try:
+                        saved = records.disconnect_account(str(body.get("id") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/gmail":
+                    confidential = as_bool(body.get("confidential"))
+                    project_id = str(body.get("project") or "")
+                    code, message = _piece_choice(me, project_id, confidential)
+                    if code:
+                        self._send(code, {"error": message})
+                        return
+                    try:
+                        saved = records.pull_gmail(project_id, confidential)
+                    except (ValueError, RecordsError) as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/pull":
+                    account_id = str(body.get("id") or "")
+                    found = next((item for item in records.view()["accounts"] if item["id"] == account_id), None)
+                    if found is None:
+                        self._send(404, {"error": "Ce compte n'existe plus."})
+                        return
+                    if not found["confidential"]:
+                        code, message = _piece_choice(me, str(found.get("project_id") or ""), False)
+                        if code:
+                            self._send(code, {"error": message})
+                            return
+                    try:
+                        saved = records.pull_account(account_id)
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except (ValueError, RecordsError) as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/import":
+                    confidential = as_bool(body.get("confidential"))
+                    project_id = str(body.get("project") or "")
+                    code, message = _piece_choice(me, project_id, confidential)
+                    if code:
+                        self._send(code, {"error": message})
+                        return
+                    try:
+                        saved = records.import_file(
+                            str(body.get("kind") or ""),
+                            str(body.get("name") or ""),
+                            str(body.get("content") or ""),
+                            project_id,
+                            confidential,
+                            str(body.get("title") or ""),
+                            str(body.get("ref") or ""),
+                            str(body.get("date") or ""),
+                            str(body.get("amount") or ""),
+                            str(body.get("currency") or ""),
+                            str(body.get("party") or ""),
+                        )
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/records/remove":
+                    try:
+                        saved = records.remove_item(str(body.get("id") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {**saved, "records": records.view()}, headers={"Cache-Control": "no-store"})
                     return
                 if path == "/v1/connectors/disconnect":
                     connectors.disconnect(str(body.get("id") or ""))

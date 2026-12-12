@@ -742,6 +742,51 @@
     #coffre-confirm .actions { flex-direction: column-reverse; }
     #coffre-confirm .actions button { width: 100%; min-height: 44px; }
   }
+  .pieces { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+  .pieces p { margin: 0; line-height: 1.45; }
+  .pieces h2 { margin: 0; font-size: 15px; font-weight: 560; letter-spacing: -0.01em; }
+  .pieces .card { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+  .pieces .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .pieces .status { font-size: 13px; white-space: nowrap; }
+  .pieces .status.on { color: #9be3bd; }
+  .pieces .status.off { color: #e7c27a; }
+  .pieces .err { color: #ff8a8a; }
+  .pieces label.field { display: grid; gap: 6px; font-size: 13px; color: #cfcfcf; }
+  .pieces label.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #ddd; min-height: 44px; }
+  .pieces label.check input { width: 18px; height: 18px; margin: 0; }
+  .pieces input, .pieces select { width: 100%; min-width: 0; background: #0f0f0f; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; color: #eee; }
+  .pieces p, .pieces .hint { overflow-wrap: anywhere; }
+  .pieces input:focus, .pieces select:focus { outline: none; border-color: #555; }
+  .pieces .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pieces .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pieces button.primary, .pieces button.ghost, .pieces button.danger, .pieces a.ghost {
+    border: 0; border-radius: 999px; padding: 8px 14px; min-height: 44px; font: inherit;
+  }
+  .pieces button.primary { background: #f3f3f3; color: #111; }
+  .pieces button.primary:disabled { background: #555; color: #bbb; }
+  .pieces button.ghost, .pieces a.ghost { background: #222; color: #eee; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .pieces button.danger { background: #3a2424; color: #ffb3a6; }
+  .pieces .chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .pieces .chips button { border: 1px solid #2c2c2c; background: #141414; color: #cfcfcf; border-radius: 999px; padding: 8px 12px; min-height: 40px; }
+  .pieces .chips button.on { background: #f3f3f3; border-color: #f3f3f3; color: #111; }
+  .piece { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .piece .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; text-align: left; color: inherit; padding: 4px; min-height: 44px; }
+  .piece .grow { white-space: normal; overflow: visible; text-overflow: unset; }
+  .piece .pill { flex: none; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; color: #d5d5d5; border: 1px solid #3a3a3a; border-radius: 999px; padding: 3px 8px; }
+  .piece .name { display: block; overflow-wrap: anywhere; white-space: normal; }
+  .piece .meta { display: block; color: #9a9a9a; font-size: 13px; overflow-wrap: anywhere; white-space: normal; overflow: visible; text-overflow: unset; }
+  .pieces .hint { color: #9a9a9a; font-size: 13px; }
+  @media (max-width: 560px) {
+    .pieces { gap: 12px; }
+    .pieces .card { padding: 12px; }
+    .pieces .row2 { grid-template-columns: 1fr; }
+    .pieces .card-head { align-items: flex-start; flex-wrap: wrap; }
+    .pieces .status { white-space: normal; }
+    .pieces .actions { flex-direction: column; }
+    .pieces .actions .primary, .pieces .actions .ghost, .pieces .actions .danger, .pieces .actions a.ghost { width: 100%; }
+    .piece { flex-wrap: wrap; align-items: stretch; }
+    .piece .danger { margin-left: auto; }
+  }
   .backups { max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
   .backups p { margin: 0; line-height: 1.45; }
   .backups .now { border: 0; border-radius: 999px; background: #f3f3f3; color: #111; padding: 10px 16px; min-height: 44px; justify-self: start; }
@@ -2096,7 +2141,11 @@ function paintSide() {
   const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q) && (!onlyStar || project.starred) && (!byMarker || project.marker === byMarker));
   const markerProjects = new Set(studio.projects.filter((p) => p.marker === byMarker).map((p) => p.id));
   const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (!isBlank(chat) || (current && current.id === chat.id)) && (chat.title || "").toLowerCase().includes(q) && (!onlyStar || chat.starred) && (!byMarker || markerProjects.has(chat.project_id))).slice(0, listFilter ? 200 : 12);
-  const onNav = (kind) => (kind === "library" ? (view.kind === "library" || view.kind === "file") : view.kind === kind) ? " here" : "";
+  const onNav = (kind) => {
+    if (kind === "library") return (view.kind === "library" || view.kind === "file") ? " here" : "";
+    if (kind === "records") return (view.kind === "records" || view.kind === "record") ? " here" : "";
+    return view.kind === kind ? " here" : "";
+  };
   const botRow = (bot) => {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !chat.muted && !isBlank(chat));
     const here = view.kind === "bot" && view.id === bot.id;
@@ -2113,6 +2162,7 @@ function paintSide() {
   document.getElementById("side").innerHTML =
     '<button class="new" id="new-chat" type="button">+ Nouvelle discussion</button>' +
     '<button class="new' + onNav("library") + '" id="open-library" type="button"' + (onNav("library") ? ' aria-current="page"' : '') + '>Bibliothèque</button>' +
+    (isOwner() ? '<button class="new' + onNav("records") + '" id="open-records" type="button"' + (onNav("records") ? ' aria-current="page"' : '') + '>Factures</button>' : '') +
     '<button class="new' + onNav("connectors") + '" id="open-connectors" type="button"' + (onNav("connectors") ? ' aria-current="page"' : '') + '>Connecteurs</button>' +
     (isOwner() ? '<button class="new' + onNav("vault") + '" id="open-vault" type="button"' + (onNav("vault") ? ' aria-current="page"' : '') + '>Coffre</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("coffre") + '" id="open-coffre" type="button"' + (onNav("coffre") ? ' aria-current="page"' : '') + '>Fichiers confidentiels</button>' : '') +
@@ -2176,6 +2226,7 @@ function bindSide() {
   const bind = (selector, event, handler) => document.querySelectorAll(selector).forEach((node) => { node[event] = handler(node); });
   bind("#new-chat", "onclick", () => () => openNewChat());
   bind("#open-library", "onclick", () => () => showLibrary());
+  bind("#open-records", "onclick", () => () => showRecords());
   bind("#open-connectors", "onclick", () => () => showConnectors());
   bind("#open-vault", "onclick", () => () => showVault());
   bind("#open-coffre", "onclick", () => () => showCoffre());
@@ -2322,6 +2373,250 @@ async function showConnectors() {
       showConnectors();
     };
   });
+}
+let piecesFilter = "";
+let piecesFile = null;
+function piecesProjectOptions() {
+  const projects = studio.projects || [];
+  if (!projects.length) return '<option value="">Aucun projet</option>';
+  return projects.map((project) => '<option value="' + project.id + '">' + escapeHtml(project.name) + '</option>').join("");
+}
+function piecesMeta(item) {
+  return [item.ref, item.when, item.amount ? item.amount + (item.currency ? " " + item.currency : "") : "", item.party, item.source_label, item.confidential ? "Coffre" : ""].filter(Boolean).join(" · ");
+}
+async function showRecords() {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "records", id: ""};
+  paintPauseBanner();
+  paintSendMode();
+  document.getElementById("title").textContent = "Factures, commandes, réservations";
+  let data = {};
+  try {
+    data = await api("/v1/records");
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    data = {error: "Les pièces n'ont pas pu être chargées."};
+  }
+  if (data.error && !data.gmail) {
+    log.innerHTML = '<div class="pieces"><p class="err">' + escapeHtml(data.error) + '</p></div>';
+    return;
+  }
+  paintPieces(data);
+}
+function paintPieces(data) {
+  const gmail = data.gmail || {};
+  const accounts = data.accounts || [];
+  const all = data.items || [];
+  const items = all.filter((item) => !piecesFilter || item.kind === piecesFilter);
+  const chip = (value, label) => '<button type="button" data-pieces-filter="' + value + '" class="' + (piecesFilter === value ? "on" : "") + '" aria-pressed="' + (piecesFilter === value ? "true" : "false") + '">' + label + '</button>';
+  const gmailBody = gmail.connected
+    ? '<p class="hint">Les factures, commandes et réservations sont cherchées dans les messages déjà reçus, avec leurs pièces jointes.</p>' +
+      '<div class="row2"><label class="field">Projet<select id="pieces-gmail-project" aria-label="Projet pour Gmail">' + piecesProjectOptions() + '</select></label>' +
+      '<label class="check"><input id="pieces-gmail-secret" type="checkbox"> Confidentiel, dans le coffre</label></div>' +
+      '<div class="actions"><button class="primary" type="button" id="pieces-gmail-pull">Récupérer dans Gmail</button>' +
+      '<button class="ghost" type="button" id="pieces-gmail-change">Changer de compte</button></div>'
+    : '<p class="hint">Non connecté. Aucune facture n’est lue tant que Gmail n’est pas branché par la fenêtre Google. Le mot de passe ne passe pas par ici.</p>' +
+      '<div class="actions"><button class="primary" type="button" id="pieces-gmail-connect">Connecter Gmail</button></div>';
+  const accountRows = accounts.map((account) =>
+    '<div class="card" data-account="' + escapeHtml(account.id) + '">' +
+    '<div class="card-head"><h2>' + escapeHtml(account.name || "Compte") + '</h2><span class="status ' + (account.connected ? "on" : "off") + '">' + escapeHtml(account.detail || (account.connected ? "Connecté" : "Non connecté")) + '</span></div>' +
+    (account.base_url ? '<p class="hint">' + escapeHtml(account.base_url) + (account.confidential ? " · coffre" : "") + '</p>' : "") +
+    (account.error ? '<p class="err">' + escapeHtml(account.error) + '</p>' : (account.note ? '<p class="hint">' + escapeHtml(account.note) + '</p>' : "")) +
+    '<div class="actions"><button class="primary" type="button" data-pieces-pull="' + escapeHtml(account.id) + '">Récupérer</button>' +
+    '<button class="danger" type="button" data-pieces-off="' + escapeHtml(account.id) + '">Retirer le compte</button></div></div>'
+  ).join("");
+  const itemRows = items.map((item) =>
+    '<div class="piece"><button class="open" type="button" data-pieces-open="' + escapeHtml(item.id) + '">' +
+    '<span class="pill">' + escapeHtml(item.kind_label || "Facture") + '</span>' +
+    '<span class="grow"><span class="name">' + escapeHtml(item.title || item.file || "Pièce") + '</span>' +
+    '<span class="meta">' + escapeHtml(piecesMeta(item)) + '</span></span></button>' +
+    '<button class="danger" type="button" data-pieces-drop="' + escapeHtml(item.id) + '">Retirer</button></div>'
+  ).join("");
+  log.innerHTML = '<div class="pieces">' +
+    '<p class="hint">Récupère des factures, des commandes ou des réservations. Le mot de passe d’un compte va dans le coffre : il n’est pas réaffiché, ni envoyé au modèle, ni écrit dans le journal.</p>' +
+    '<section class="card"><div class="card-head"><h2>Gmail</h2><span class="status ' + (gmail.connected ? "on" : "off") + '">' +
+    (gmail.connected ? "Connecté" + (gmail.account ? " · " + escapeHtml(gmail.account) : "") : "Non connecté") + '</span></div>' +
+    gmailBody +
+    (gmail.error ? '<p class="err">' + escapeHtml(gmail.error) + '</p>' : (gmail.note ? '<p class="hint">' + escapeHtml(gmail.note) + '</p>' : "")) +
+    '</section>' +
+    '<form class="card" id="pieces-account-form">' +
+    '<div class="card-head"><h2>Compte fournisseur</h2></div>' +
+    '<p class="hint">Le service doit répondre en JSON, avec une liste « items » (kind : invoice, order ou reservation), un titre, et le fichier en base64 ou un texte. Sans réponse réelle, rien n’est ajouté. Le jeton reste dans le coffre.</p>' +
+    '<label class="field">Nom<input id="pieces-account-name" maxlength="80" autocomplete="off" required aria-label="Nom du compte"></label>' +
+    '<label class="field">Adresse du service<input id="pieces-account-url" type="url" inputmode="url" placeholder="https://service.example/pieces" autocomplete="off" required aria-label="Adresse du service"></label>' +
+    '<div class="row2"><label class="field">Accès<select id="pieces-account-auth" aria-label="Type d’accès"><option value="bearer">Jeton</option><option value="basic">Identifiant et mot de passe</option></select></label>' +
+    '<label class="field">Identifiant<input id="pieces-account-user" maxlength="120" autocomplete="off" aria-label="Identifiant du compte"></label></div>' +
+    '<label class="field">Mot de passe ou jeton<input id="pieces-account-secret" type="password" autocomplete="new-password" required aria-label="Mot de passe ou jeton"></label>' +
+    '<div class="row2"><label class="field">Projet<select id="pieces-account-project" aria-label="Projet du compte">' + piecesProjectOptions() + '</select></label>' +
+    '<label class="check"><input id="pieces-account-coffre" type="checkbox"> Confidentiel, dans le coffre</label></div>' +
+    '<div class="actions"><button class="primary" type="submit" id="pieces-account-save">Enregistrer le compte</button></div></form>' +
+    accountRows +
+    '<form class="card" id="pieces-import-form">' +
+    '<div class="card-head"><h2>Importer un fichier</h2></div>' +
+    '<div class="row2"><label class="field">Type<select id="pieces-import-kind" aria-label="Type de pièce"><option value="invoice">Facture</option><option value="order">Commande</option><option value="reservation">Réservation</option></select></label>' +
+    '<label class="field">Projet<select id="pieces-import-project" aria-label="Projet de l’import">' + piecesProjectOptions() + '</select></label></div>' +
+    '<label class="check"><input id="pieces-import-coffre" type="checkbox"> Confidentiel, dans le coffre</label>' +
+    '<p class="hint" id="pieces-file-name">Aucun fichier choisi.</p>' +
+    '<input id="pieces-file" type="file" hidden>' +
+    '<div class="actions"><button class="ghost" type="button" id="pieces-pick">Choisir un fichier</button>' +
+    '<button class="primary" type="submit" id="pieces-import">Importer</button></div></form>' +
+    '<div class="chips" role="group" aria-label="Filtrer les pièces">' + chip("", "Tout") + chip("invoice", "Factures") + chip("order", "Commandes") + chip("reservation", "Réservations") + '</div>' +
+    (itemRows || '<p class="hint">' + (all.length ? "Aucune pièce dans cette catégorie." : "Aucune pièce pour l’instant. Connecte un compte et récupère, ou importe un fichier.") + '</p>') +
+    '</div>';
+  if (piecesFile) {
+    const chosen = document.getElementById("pieces-file-name");
+    if (chosen) chosen.textContent = piecesFile.name;
+  }
+  const connect = document.getElementById("pieces-gmail-connect");
+  if (connect) connect.onclick = () => { location.href = "/v1/connectors/gmail/start"; };
+  const change = document.getElementById("pieces-gmail-change");
+  if (change) change.onclick = () => { location.href = "/v1/connectors/gmail/start"; };
+  const pullGmail = document.getElementById("pieces-gmail-pull");
+  if (pullGmail) pullGmail.onclick = () => piecesAct(pullGmail, "/v1/records/gmail", () => ({
+    project: document.getElementById("pieces-gmail-project").value,
+    confidential: document.getElementById("pieces-gmail-secret").checked
+  }));
+  document.getElementById("pieces-account-form").onsubmit = (event) => {
+    event.preventDefault();
+    const secret = document.getElementById("pieces-account-secret");
+    const body = {
+      name: document.getElementById("pieces-account-name").value,
+      url: document.getElementById("pieces-account-url").value,
+      username: document.getElementById("pieces-account-user").value,
+      secret: secret.value,
+      auth: document.getElementById("pieces-account-auth").value,
+      project: document.getElementById("pieces-account-project").value,
+      confidential: document.getElementById("pieces-account-coffre").checked
+    };
+    secret.value = "";
+    piecesAct(document.getElementById("pieces-account-save"), "/v1/records/account", () => body);
+  };
+  log.querySelectorAll("[data-pieces-pull]").forEach((button) => {
+    button.onclick = () => piecesAct(button, "/v1/records/pull", () => ({id: button.dataset.piecesPull}));
+  });
+  log.querySelectorAll("[data-pieces-off]").forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm("Retirer ce compte ? Le jeton est effacé du coffre. Les pièces déjà enregistrées restent.")) return;
+      await piecesAct(button, "/v1/records/account/remove", () => ({id: button.dataset.piecesOff}));
+    };
+  });
+  const input = document.getElementById("pieces-file");
+  document.getElementById("pieces-pick").onclick = () => { input.value = ""; input.click(); };
+  input.onchange = () => {
+    piecesFile = (input.files && input.files[0]) || null;
+    document.getElementById("pieces-file-name").textContent = piecesFile ? piecesFile.name : "Aucun fichier choisi.";
+  };
+  document.getElementById("pieces-import-form").onsubmit = async (event) => {
+    event.preventDefault();
+    if (!piecesFile) { toast("Choisis un fichier."); return; }
+    if (piecesFile.size > 10 * 1024 * 1024) { toast("Ce fichier dépasse 10 Mo."); return; }
+    const button = document.getElementById("pieces-import");
+    button.disabled = true;
+    try {
+      const content = await readAsBase64(piecesFile);
+      const result = await api("/v1/records/import", {
+        kind: document.getElementById("pieces-import-kind").value,
+        name: piecesFile.name,
+        content: content,
+        project: document.getElementById("pieces-import-project").value,
+        confidential: document.getElementById("pieces-import-coffre").checked
+      });
+      if (result.error) toast(result.error);
+      else toast(result.note || "1 pièce importée.");
+      piecesFile = null;
+      await showRecords();
+    } catch (problem) {
+      if (problem.message === "auth") return;
+      toast("L'import n'a pas abouti.");
+      button.disabled = false;
+    }
+  };
+  log.querySelectorAll("[data-pieces-filter]").forEach((button) => {
+    button.onclick = () => { piecesFilter = button.dataset.piecesFilter; showRecords(); };
+  });
+  log.querySelectorAll("[data-pieces-open]").forEach((button) => {
+    button.onclick = () => openRecord(button.dataset.piecesOpen);
+  });
+  log.querySelectorAll("[data-pieces-drop]").forEach((button) => {
+    button.onclick = () => removeRecord(button.dataset.piecesDrop);
+  });
+}
+async function piecesAct(button, url, body) {
+  if (button) button.disabled = true;
+  try {
+    const result = await api(url, body());
+    if (result.error) toast(result.error);
+    else if (result.note) toast(result.note);
+    await showRecords();
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    toast("L'opération n'a pas abouti.");
+    if (button) button.disabled = false;
+  }
+}
+async function openRecord(id) {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "record", id: id};
+  paintPauseBanner();
+  paintSendMode();
+  let data = {};
+  try {
+    data = await api("/v1/records/open?id=" + encodeURIComponent(id));
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    data = {error: "La pièce n'a pas pu être ouverte."};
+  }
+  const back = '<button class="ghost" type="button" id="pieces-back">← Factures</button>';
+  const remove = '<button class="danger" type="button" id="pieces-remove">Retirer</button>';
+  if (!data.file) {
+    document.getElementById("title").textContent = "Pièce";
+    log.innerHTML = '<div class="pieces"><div class="actions">' + back + remove + '</div><p class="err">' + escapeHtml(data.error || "Ce fichier n'existe plus.") + '</p></div>';
+    document.getElementById("pieces-back").onclick = () => showRecords();
+    document.getElementById("pieces-remove").onclick = () => removeRecord(id);
+    return;
+  }
+  const file = data.file;
+  const item = data.item || {};
+  document.getElementById("title").textContent = item.title || file.name || "Pièce";
+  const fileKind = file.kind === "pdf" || file.type === "application/pdf" ? "pdf" : file.kind;
+  const inline = "/v1/records/file?id=" + encodeURIComponent(id) + "&inline=1";
+  const download = "/v1/records/file?id=" + encodeURIComponent(id);
+  let body = "";
+  if (fileKind === "text") {
+    body = '<pre class="file-text">' + escapeHtml(file.text || "") + '</pre>' + (file.truncated ? '<p class="hint">Aperçu limité au début du fichier. Télécharge-le pour le lire en entier.</p>' : "");
+  } else if (fileKind === "image") {
+    body = '<img class="file-image" alt="' + escapeHtml(file.name || item.title || "Pièce") + '" src="' + inline + '">';
+  } else if (fileKind === "pdf") {
+    body = '<iframe class="file-frame" title="' + escapeHtml(file.name || "PDF") + '" src="' + inline + '"></iframe><p class="hint">Si le PDF ne s’affiche pas ici, ouvre-le dans un onglet.</p>';
+  } else {
+    body = '<div class="file-note"><p>Pas d’aperçu pour ce type de fichier.</p><p class="hint">Télécharge-le pour l’ouvrir.</p></div>';
+  }
+  const meta = piecesMeta(item);
+  log.innerHTML = '<div class="pieces"><div class="actions">' + back +
+    (fileKind === "pdf" ? '<a class="ghost" href="' + inline + '" target="_blank" rel="noopener">Ouvrir dans un onglet</a>' : "") +
+    '<a class="ghost" id="pieces-download" href="' + download + '" download="' + escapeHtml(file.name || "piece") + '">Télécharger</a>' +
+    remove + '</div>' + (meta ? '<p class="hint">' + escapeHtml(meta) + '</p>' : "") + body + '</div>';
+  document.getElementById("pieces-back").onclick = () => showRecords();
+  document.getElementById("pieces-remove").onclick = () => removeRecord(id);
+}
+async function removeRecord(id) {
+  if (!confirm("Retirer cette pièce de la liste ? Le fichier est supprimé.")) return;
+  try {
+    const result = await api("/v1/records/remove", {id: id});
+    if (result.error) { toast(result.error); return; }
+    toast("Pièce retirée.");
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    toast("La pièce n'a pas pu être retirée.");
+    return;
+  }
+  showRecords();
 }
 async function showVault() {
   leaveRoom();
@@ -4039,7 +4334,7 @@ function paintSendMode() {
   const row = document.getElementById("send-mode-row");
   const button = document.getElementById("send-mode");
   const note = document.getElementById("editing-note");
-  const quiet = view.kind === "backups" || view.kind === "coffre" || view.kind === "journal" || view.kind === "erasure";
+  const quiet = view.kind === "backups" || view.kind === "coffre" || view.kind === "journal" || view.kind === "erasure" || view.kind === "records" || view.kind === "record";
   row.hidden = view.kind === "room" || quiet;
   document.getElementById("composer").hidden = quiet;
   const dock = document.getElementById("dock");
