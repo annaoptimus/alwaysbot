@@ -15,6 +15,14 @@ curl -fsSL https://raw.githubusercontent.com/annaoptimus/alwaysbot/main/install.
 
 Then follow [docs/setup.md](docs/setup.md).
 
+On the Windows PC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+See [docs/windows.md](docs/windows.md).
+
 ## Features (Grok Bot + MausBot parity)
 
 ### Agents & Conversations
