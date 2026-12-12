@@ -87,12 +87,34 @@ class Bot:
             messages.insert(0, {"role": "system", "content": TOOL_GUIDE})
         return messages
 
+    def _agent_memory(self, create: bool = False):
+        """The studio bot's own graph, when this reply is for one agent that has a folder."""
+        agent = str(getattr(self._agent, "id", "") or "")
+        if not agent:
+            return None
+        try:
+            folder = self.linux.agent_dir(agent)
+        except (OSError, ValueError):
+            return None
+        graph = folder / "memory" / "graph.json"
+        if not (folder / "environnement.txt").exists() and not graph.exists():
+            return None
+        if not create and not graph.exists():
+            return None
+        return Memory(folder / "memory")
+
     def _context(self, text: str, history: list[dict] | None) -> list[dict]:
-        """The messages sent to the model. With a history, only that discussion's turns are used."""
+        """The messages sent to the model. With a history, only that discussion's turns are used.
+
+        Facts come from this agent's graph when it has one. They are added to the question,
+        after the stable prefix, and a neighbor of a matching fact can be included.
+        """
+        agent_memory = self._agent_memory()
+        sources = [agent_memory] if agent_memory is not None else None
         if history is None:
-            messages = self.memory.messages(text)
+            messages = self.memory.messages(text, sources=sources)
         else:
-            messages = self.memory.messages(text, turns=history)
+            messages = self.memory.messages(text, turns=history, sources=sources)
         return self._with_guide(messages)
 
     def folder_of(self, agent_id: str) -> tuple[Path, bool]:
@@ -219,12 +241,20 @@ class Bot:
                 runner = lambda command, timeout=None, agent=agent_id: (
                     self.linux.run(agent, command, timeout=timeout) if timeout else self.linux.run(agent, command)
                 )
-            return str(execute(name, args, folder, self.memory, runner=runner))
+            remembered = self._agent_memory(create=True) if name == "remember" else None
+            return str(execute(name, args, folder, remembered or self.memory, runner=runner))
         except Exception as exc:  # the reply goes on, the model sees what went wrong
             return "error: " + (str(exc) or exc.__class__.__name__)
 
     def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
         """Answer without the online model, from memory on this device."""
+        previous = self._enter(agent_id)
+        try:
+            return self._reply_local(text, brief, history)
+        finally:
+            self._agent.id = previous
+
+    def _reply_local(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
         local = (self.config.get("routing") or {}).get("local")
         if isinstance(local, dict) and local.get("base_url") and local.get("model"):
             try:
@@ -242,7 +272,8 @@ class Bot:
                     return reply
             except Exception:
                 pass
-        facts = self.memory.select(text, limit=3)
+        pool = self._agent_memory() or self.memory
+        facts = pool.select(text, limit=3)
         if facts:
             lines = "\n".join("- " + node["text"] for node in facts)
             reply = "Réponse sur cet appareil, d'après la mémoire :\n" + lines

@@ -12,6 +12,7 @@ import unicodedata
 from pathlib import Path
 
 from alwaysbot import skills as skill_catalog
+from alwaysbot.memory import KINDS, Memory, text_key
 
 COLORS = ["#7c5cff", "#3dd68c", "#5aa7ff", "#f5c542", "#ff8a3d", "#f25c8a", "#e85d4c", "#d0d0d0"]
 ICONS = ["🦷", "💼", "🏠", "✈️", "📈", "⌨️", "🤖", "📦", "🔧", "📚"]
@@ -389,6 +390,7 @@ class Studio:
             )
             if project["memory"]:
                 parts.append("Mémoire commune du projet :\n" + "\n".join("- " + str(m) for m in project["memory"]))
+        self._sync_graph(data, bot, project)
         return "\n\n".join(parts)
 
     def hide_bot(self, bot_id: str, hidden: bool) -> dict:
@@ -510,16 +512,157 @@ class Studio:
             ordered[index]["order"], ordered[other]["order"] = ordered[other].get("order", 0), ordered[index].get("order", 0)
             self._write(data)
 
-    def remember(self, bot_id: str, text: str) -> list[str]:
+    def remember(self, bot_id: str, text: str, kind: str = "fact") -> list[str]:
+        """Keep a note on the bot. A fact also stays in the list the model already receives.
+
+        Every note becomes a node of the bot's graph. The same text twice is one node, heavier.
+        """
+        kind = str(kind or "fact").strip().lower()
+        if kind not in KINDS:
+            raise ValueError("Type de mémoire inconnu.")
         with self.lock:
             data = self._read()
             memory: list[str] = []
+            found = None
+            clean = text.strip()
             for bot in data["bots"]:
-                if bot["id"] == bot_id and text.strip():
-                    bot["memory"].append(text.strip())
-                    memory = bot["memory"]
-            self._write(data)
+                if bot["id"] == bot_id:
+                    found = bot
+                    if clean and kind == "fact":
+                        bot["memory"].append(clean)
+                    memory = list(bot.get("memory") or [])
+            if found is not None and clean:
+                if kind == "fact":
+                    self._write(data)
+                self._memory_of(found).add_node(kind, clean)
             return memory
+
+    def _memory_of(self, bot: dict) -> Memory:
+        self._ensure_home(bot)
+        return Memory(self.path.parent / bot["home"] / "memory")
+
+    def _project_graph(self, project_id: str) -> Memory:
+        if not project_id or len(project_id) > 40 or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in project_id):
+            raise LookupError("Ce projet n'existe plus.")
+        return Memory(self.path.parent / "graphs" / ("project-" + project_id))
+
+    def _bots_in_project(self, data: dict, project_id: str) -> list[dict]:
+        ids = {chat.get("bot_id") for chat in data["chats"] if chat.get("project_id") == project_id}
+        return [bot for bot in data["bots"] if bot["id"] in ids]
+
+    def _sync_graph(self, data: dict, bot: dict, project: dict | None = None) -> None:
+        """The bot's notes, and the project facts of projects it already works in, are nodes."""
+        items: list[tuple[str, str]] = []
+        for line in bot.get("memory") or []:
+            text = str(line).strip()
+            if text:
+                items.append(("fact", text))
+        wanted: list[str] = []
+        if project is not None and project.get("id"):
+            wanted.append(str(project["id"]))
+        for chat in data["chats"]:
+            if chat.get("bot_id") != bot["id"] or not chat.get("project_id"):
+                continue
+            project_id = str(chat["project_id"])
+            if project_id not in wanted:
+                wanted.append(project_id)
+        for project_id in wanted:
+            row = project if project is not None and str(project.get("id")) == project_id else None
+            if row is None:
+                row = next((item for item in data["projects"] if item["id"] == project_id), None)
+            if row is None:
+                continue
+            project_items = [("project", str(line).strip()) for line in row.get("memory") or [] if str(line).strip()]
+            items.extend(project_items)
+            if project_items:
+                self._project_graph(project_id).ensure_nodes(project_items)
+        graph_file = self.path.parent / bot["home"] / "memory" / "graph.json"
+        if not items and not graph_file.is_file():
+            return
+        mem = self._memory_of(bot)
+        if items:
+            mem.ensure_nodes(items)
+
+    def _remember_project_fact(self, data: dict, project_id: str, text: str) -> None:
+        self._project_graph(project_id).add_node("project", text)
+        for bot in self._bots_in_project(data, project_id):
+            self._memory_of(bot).add_node("project", text)
+
+    def _forget_project_fact(self, data: dict, text: str) -> None:
+        key = text_key(text)
+        for project in data["projects"]:
+            if any(text_key(line) == key for line in project.get("memory") or []):
+                continue
+            path = self.path.parent / "graphs" / ("project-" + str(project["id"])) / "graph.json"
+            if path.is_file():
+                Memory(path.parent).remove_kind_text("project", text)
+        for bot in data["bots"]:
+            path = self.path.parent / str(bot.get("home") or "") / "memory" / "graph.json"
+            if path.is_file():
+                Memory(path.parent).remove_kind_text("project", text)
+
+    def memory_view(self, bot_id: str) -> dict:
+        with self.lock:
+            data = self._read()
+            bot = next((item for item in data["bots"] if item["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            self._sync_graph(data, bot)
+            mem = self._memory_of(bot)
+            return {"graph": mem.graph(), "memory": list(bot.get("memory") or [])}
+
+    def forget_memory_node(self, bot_id: str, node_id: str) -> dict:
+        """Remove one node and its links. A fact leaves the bot list; a project fact leaves the project."""
+        with self.lock:
+            data = self._read()
+            bot = next((item for item in data["bots"] if item["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            mem = self._memory_of(bot)
+            node = mem.node(node_id)
+            if node is None:
+                raise LookupError("Ce fait n'existe plus.")
+            mem.remove_node(node_id)
+            key = text_key(node["text"])
+            changed = False
+            if node["kind"] == "fact":
+                kept = [line for line in bot.get("memory") or [] if text_key(line) != key]
+                if kept != list(bot.get("memory") or []):
+                    bot["memory"] = kept
+                    changed = True
+            if node["kind"] == "project":
+                for project in data["projects"]:
+                    kept = [line for line in project.get("memory") or [] if text_key(line) != key]
+                    if kept != list(project.get("memory") or []):
+                        project["memory"] = kept
+                        changed = True
+                self._forget_project_fact(data, node["text"])
+            if changed:
+                self._write(data)
+            return {"graph": mem.graph(), "memory": list(bot.get("memory") or [])}
+
+    def link_memory(self, bot_id: str, source: str, target: str, rel: str) -> dict:
+        with self.lock:
+            data = self._read()
+            bot = next((item for item in data["bots"] if item["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            mem = self._memory_of(bot)
+            if not mem.link(str(source or ""), str(target or ""), rel):
+                raise ValueError("Ces deux éléments ne peuvent pas être liés.")
+            return {"graph": mem.graph(), "memory": list(bot.get("memory") or [])}
+
+    def unlink_memory(self, bot_id: str, source: str, target: str, rel: str) -> dict:
+        with self.lock:
+            data = self._read()
+            bot = next((item for item in data["bots"] if item["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            mem = self._memory_of(bot)
+            if mem.node(str(source or "")) is None or mem.node(str(target or "")) is None:
+                raise LookupError("Ce fait n'existe plus.")
+            mem.unlink(str(source or ""), str(target or ""), rel)
+            return {"graph": mem.graph(), "memory": list(bot.get("memory") or [])}
 
     # ---- sharing -------------------------------------------------------
 
@@ -713,7 +856,8 @@ class Studio:
                 raise ValueError("Trop long : 500 caractères au plus.")
             if clean not in project["memory"]:
                 project["memory"].append(clean)
-            self._write(data)
+                self._write(data)
+                self._remember_project_fact(data, project_id, clean)
             return project["memory"]
 
     def remove_project_memory(self, project_id: str, actor: str, index: int) -> list[str]:
@@ -724,8 +868,9 @@ class Studio:
                 raise PermissionError("Tu n'es pas membre de ce projet.")
             if not 0 <= index < len(project["memory"]):
                 raise LookupError("Cette ligne n'existe plus.")
-            project["memory"].pop(index)
+            removed = str(project["memory"].pop(index))
             self._write(data)
+            self._forget_project_fact(data, removed)
             return project["memory"]
 
     def add_project(self, name: str, icon: str = "▣", actor: str = OWNER) -> dict:
@@ -1554,6 +1699,7 @@ class Studio:
             bot = next((b for b in data["bots"] if b["id"] == job["bot_id"]), None)
             if root is None or bot is None:
                 raise LookupError("Ce fil n'existe plus.")
+            self._sync_graph(data, bot, project)
             names = self._room_names(data, project)
             bots = {b["id"]: b for b in data["bots"]}
 

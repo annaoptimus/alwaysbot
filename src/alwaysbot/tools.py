@@ -368,7 +368,10 @@ def _execute(name: str, args: dict, workspace: Path, memory=None, runner=None) -
     if name == "remember":
         if memory is None:
             return "memory unavailable"
-        node_id = memory.add_node("fact", str(args.get("text") or ""))
+        text = str(args.get("text") or "").strip()
+        if not text:
+            return "error: missing text"
+        node_id = memory.add_node("fact", text)
         return "remembered " + node_id
     return "error: unknown tool " + name
 

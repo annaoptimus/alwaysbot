@@ -529,6 +529,71 @@
     .sk-head { padding-top: calc(14px + env(safe-area-inset-top)); }
     .sk-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   }
+  /* Mémoire en graphe : nœuds, liens, poids. */
+  #memory { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 8; place-items: center; padding: 16px; }
+  #memory.on { display: grid; }
+  #memory-box { width: min(760px, 100%); max-height: min(92dvh, 920px); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .mem-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid #222; }
+  .mem-head h1 { font-size: 18px; flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0; }
+  .mem-head button { border: 0; background: #222; color: #eee; border-radius: 999px; width: 34px; height: 34px; flex: none; font-size: 16px; }
+  .mem-head button:hover { background: #303030; }
+  .mem-body { padding: 12px 16px 16px; overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+  .mem-hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.45; }
+  .mem-error { margin: 0; color: #ff9b8a; font-size: 13px; }
+  .mem-error:empty { display: none; }
+  .mem-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; color: #bdbdbd; font-size: 12px; }
+  .mem-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .mem-legend i, .mem-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  .mem-canvas { background: #0f0f0f; border: 1px solid #242424; border-radius: 12px; overflow: hidden; flex: none; min-height: 240px; }
+  .mem-svg { width: 100%; height: 240px; min-height: 240px; display: block; }
+  .mem-edge { stroke: #8a8a8a; stroke-width: 2; }
+  .mem-edge.on { stroke: #f2f2f2; stroke-width: 2.6; }
+  .mem-node { cursor: pointer; }
+  .mem-node circle { stroke: transparent; stroke-width: 3; }
+  .mem-node.on circle { stroke: #f3f3f3; }
+  .mem-weight { fill: #fff; font-size: 12px; font-weight: 650; pointer-events: none; }
+  .mem-weight.dark { fill: #1a1a1a; }
+  .mem-label { fill: #c8c8c8; font-size: 11px; pointer-events: none; }
+  .mem-empty { margin: 0; padding: 28px 16px; text-align: center; color: #9a9a9a; font-size: 14px; }
+  .mem-detail { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .mem-kicker { margin: 0; display: flex; align-items: center; gap: 8px; color: #bdbdbd; font-size: 13px; }
+  .mem-full { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45; }
+  .mem-h { margin: 4px 0 0; font-size: 13px; font-weight: 560; color: #bdbdbd; }
+  .mem-row { display: flex; gap: 10px; align-items: flex-start; background: #1a1a1a; border: 1px solid #262626; border-radius: 12px; padding: 10px 12px; text-align: left; width: 100%; }
+  .mem-row.on { border-color: #5c5c5c; }
+  .mem-row-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .mem-row-text b { font-weight: 560; overflow-wrap: anywhere; }
+  .mem-meta { color: #9a9a9a; font-size: 12.5px; }
+  .mem-rels { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mem-rel { display: inline-flex; align-items: center; gap: 6px; background: #101010; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 8px 3px 10px; font-size: 12.5px; color: #d6d6d6; max-width: 100%; white-space: nowrap; }
+  .mem-rel i { color: #9ec5ff; font-style: normal; flex: none; }
+  .mem-rel button, .mem-del { border: 0; background: #2a2a2a; color: #eee; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; }
+  .mem-del { flex: none; align-self: center; min-height: 32px; }
+  .mem-detail .mem-del { justify-self: start; background: #3a2424; color: #ffb3a6; }
+  .mem-del:hover, .mem-rel button:hover { background: #3a2a2a; color: #ffb3a6; }
+  .mem-link-form, .mem-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mem-link-form select, .mem-add select, .mem-add input { background: #0f0f0f; border: 1px solid #2c2c2c; border-radius: 10px; padding: 8px 10px; font: inherit; color: #eee; min-width: 0; }
+  .mem-add input { flex: 1; min-width: 140px; }
+  .mem-link-form select { max-width: 100%; }
+  .mem-link-form button, .mem-add button, .mem-foot-row button { border: 0; background: #f3f3f3; color: #111; border-radius: 999px; padding: 8px 14px; font: inherit; }
+  .mem-foot { display: grid; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid #222; }
+  .mem-foot-row { display: flex; align-items: center; gap: 10px; }
+  .mem-foot-row span { flex: 1; color: #a6a6a6; font-size: 13px; }
+  @media (max-width: 560px) {
+    #memory { padding: 0; place-items: stretch; }
+    #memory-box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
+    .mem-head { padding-top: calc(14px + env(safe-area-inset-top)); }
+    .mem-canvas { min-height: 150px; order: 3; }
+    .mem-svg { height: 150px; min-height: 150px; }
+    .mem-list { order: 2; }
+    .mem-detail { order: 4; }
+    .mem-row { flex-wrap: wrap; }
+    .mem-row-text { flex: 1 1 100%; }
+    .mem-row > .mem-del { margin-left: auto; }
+    .mem-add { flex-direction: column; align-items: stretch; }
+    .mem-add button, .mem-del, .mem-link-form button { min-height: 40px; }
+    .mem-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -601,6 +666,23 @@
     </div>
     <div class="sk-body" id="skills-body"></div>
     <div class="sk-foot"><span id="skills-count"></span><button type="button" id="skills-done">Terminé</button></div>
+  </div>
+</div>
+<div id="memory">
+  <div id="memory-box" role="dialog" aria-modal="true" aria-labelledby="memory-title">
+    <div class="mem-head">
+      <h1 id="memory-title">Mémoire</h1>
+      <button type="button" id="memory-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="mem-body" id="memory-body"></div>
+    <div class="mem-foot">
+      <form class="mem-add" id="mem-add">
+        <select id="mem-kind" aria-label="Type de fait"></select>
+        <input id="mem-text" maxlength="500" placeholder="Ce que ce bot doit retenir" autocomplete="off" aria-label="Nouveau fait">
+        <button type="submit">Ajouter</button>
+      </form>
+      <div class="mem-foot-row"><span id="mem-count"></span><button type="button" id="mem-done">Fermer</button></div>
+    </div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -1443,7 +1525,7 @@ function bindSide() {
         ...(isOwner() ? [{label: (bot.skills || []).length ? "Skills (" + bot.skills.length + ")" : "Skills", run: () => openSkills(bot.id)}] : []),
         ...(isOwner() ? [{label: "Routines", run: () => openRoutines(bot.id)}] : []),
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
-        {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
+        {label: "Mémoire", run: () => openMemory(bot.id)},
         {label: "Dossier de l'agent", run: () => openLinux(bot.id)},
         ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
         {label: "Cacher", run: () => setHidden(bot, true)}
@@ -3703,6 +3785,251 @@ document.getElementById("skills-done").onclick = closeSkills;
 document.getElementById("skills").onclick = (event) => { if (event.target.id === "skills") closeSkills(); };
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && document.getElementById("skills").className === "on") closeSkills();
+});
+// ---- Mémoire en graphe : nœuds, liens, et une vue qu'on peut ouvrir. ----
+const MEM_KINDS = [
+  {id: "fact", label: "Fait", color: "#7c5cff"},
+  {id: "concept", label: "Concept", color: "#5aa7ff"},
+  {id: "episode", label: "Épisode", color: "#f5c542"},
+  {id: "person", label: "Personne", color: "#3dd68c"},
+  {id: "project", label: "Projet", color: "#ff8a3d"}
+];
+const MEM_RELS = ["concerne", "utilise", "dépend de", "rappelé par", "lié"];
+let memoryBot = "";
+let memoryGraph = {nodes: [], links: []};
+let memorySelected = "";
+let memoryError = "";
+let memoryBusy = false;
+document.getElementById("mem-kind").innerHTML = MEM_KINDS.map((kind) => '<option value="' + kind.id + '">' + kind.label + '</option>').join("");
+function memKind(id) { return MEM_KINDS.find((kind) => kind.id === id) || MEM_KINDS[0]; }
+function memNodes() { return memoryGraph.nodes || []; }
+function memNode(id) { return memNodes().find((node) => node.id === id); }
+function memLinksOf(id) { return (memoryGraph.links || []).filter((link) => link.from === id || link.to === id); }
+function memOther(link, id) { return link.from === id ? link.to : link.from; }
+function memShort(text, size) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  return clean.length > size ? clean.slice(0, size - 1) + "…" : clean;
+}
+function memLayout(nodes) {
+  const w = 640, h = 240;
+  const pos = {};
+  const count = nodes.length;
+  const rx = Math.min(230, 120 + count * 8);
+  const ry = Math.min(70, 46 + count * 2);
+  nodes.forEach((node, index) => {
+    if (count === 1) { pos[node.id] = {x: w / 2, y: h / 2 - 6}; return; }
+    const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
+    pos[node.id] = {
+      x: Math.max(78, Math.min(w - 78, w / 2 + Math.cos(angle) * rx)),
+      y: Math.max(42, Math.min(h - 46, h / 2 + Math.sin(angle) * ry))
+    };
+  });
+  return {w, h, pos};
+}
+function memSvg() {
+  const nodes = memNodes();
+  if (!nodes.length) return '<p class="mem-empty">Aucun fait pour l\'instant. Ajoute ce que ce bot doit retenir : il devient un nœud.</p>';
+  const lay = memLayout(nodes);
+  const lines = (memoryGraph.links || []).map((link) => {
+    const left = lay.pos[link.from], right = lay.pos[link.to];
+    if (!left || !right) return "";
+    const on = memorySelected && (link.from === memorySelected || link.to === memorySelected);
+    return '<line x1="' + left.x + '" y1="' + left.y + '" x2="' + right.x + '" y2="' + right.y + '" class="mem-edge' + (on ? " on" : "") + '" />';
+  }).join("");
+  const dots = nodes.map((node) => {
+    const point = lay.pos[node.id];
+    const kind = memKind(node.kind);
+    const on = node.id === memorySelected ? " on" : "";
+    const radius = 15 + Math.min(7, (node.weight || 1) - 1);
+    const ink = node.kind === "episode" ? " mem-weight dark" : " mem-weight";
+    return '<g class="mem-node' + on + '" data-node="' + escapeHtml(node.id) + '" role="button" tabindex="0">' +
+      '<title>' + escapeHtml(node.text) + '</title>' +
+      '<circle cx="' + point.x.toFixed(1) + '" cy="' + point.y.toFixed(1) + '" r="' + radius + '" fill="' + kind.color + '" />' +
+      '<text class="' + ink.trim() + '" x="' + point.x.toFixed(1) + '" y="' + point.y.toFixed(1) + '" text-anchor="middle" dy="0.35em">' + (node.weight || 1) + '</text>' +
+      '<text class="mem-label" x="' + point.x.toFixed(1) + '" y="' + (point.y + radius + 14).toFixed(1) + '" text-anchor="middle">' + escapeHtml(memShort(node.text, 24)) + '</text></g>';
+  }).join("");
+  return '<svg class="mem-svg" viewBox="0 0 ' + lay.w + ' ' + lay.h + '" role="img" aria-label="Graphe de la mémoire">' + lines + dots + '</svg>';
+}
+function memRelHtml(nodeId) {
+  return memLinksOf(nodeId).map((link) => {
+    const other = memNode(memOther(link, nodeId));
+    const name = other ? other.text : "fait retiré";
+    return '<span class="mem-rel"><i>' + escapeHtml(link.rel) + '</i> ' + escapeHtml(memShort(name, 42)) +
+      '<button type="button" data-unlink="' + escapeHtml(link.from) + '" data-unlink-to="' + escapeHtml(link.to) + '" data-unlink-rel="' + escapeHtml(link.rel) + '" aria-label="Retirer le lien">Retirer</button></span>';
+  }).join("");
+}
+function memDetail() {
+  const node = memNode(memorySelected);
+  if (!node) return "";
+  const kind = memKind(node.kind);
+  const others = memNodes().filter((item) => item.id !== node.id);
+  const rels = memRelHtml(node.id);
+  const form = others.length
+    ? '<form class="mem-link-form" id="mem-link-form"><select id="mem-target" aria-label="Relier à">' +
+      others.map((item) => '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(memShort(item.text, 60)) + '</option>').join("") +
+      '</select><select id="mem-rel" aria-label="Relation">' +
+      MEM_RELS.map((rel) => '<option value="' + escapeHtml(rel) + '">' + escapeHtml(rel) + '</option>').join("") +
+      '</select><button type="submit">Lier</button></form>'
+    : "";
+  return '<div class="mem-detail"><p class="mem-kicker"><span class="mem-dot" style="background:' + kind.color + '"></span>' +
+    escapeHtml(kind.label) + ' · poids ' + (node.weight || 1) + '</p><p class="mem-full">' + escapeHtml(node.text) + '</p>' +
+    (rels ? '<div class="mem-rels">' + rels + '</div>' : '<p class="mem-meta">Aucun lien pour l\'instant.</p>') + form +
+    '<button type="button" class="mem-del" data-del="' + escapeHtml(node.id) + '">Supprimer ce fait</button></div>';
+}
+function memList() {
+  const nodes = memNodes();
+  if (!nodes.length) return "";
+  return '<div class="mem-list"><h2 class="mem-h">Liste des faits</h2>' + nodes.map((node) => {
+    const kind = memKind(node.kind);
+    const rels = memRelHtml(node.id);
+    return '<div class="mem-row' + (node.id === memorySelected ? " on" : "") + '" data-node="' + escapeHtml(node.id) + '" role="button" tabindex="0">' +
+      '<span class="mem-dot" style="background:' + kind.color + '"></span><span class="mem-row-text"><b>' + escapeHtml(node.text) + '</b>' +
+      '<span class="mem-meta">' + escapeHtml(kind.label) + ' · poids ' + (node.weight || 1) + '</span>' +
+      (rels ? '<span class="mem-rels">' + rels + '</span>' : '<span class="mem-meta">Aucun lien</span>') +
+      '</span><button type="button" class="mem-del" data-del="' + escapeHtml(node.id) + '">Supprimer</button></div>';
+  }).join("") + '</div>';
+}
+function paintMemory() {
+  const bot = botBy(memoryBot);
+  const body = document.getElementById("memory-body");
+  if (!body) return;
+  document.getElementById("memory-title").textContent = bot ? "Mémoire de " + bot.name : "Mémoire";
+  const nodes = memNodes();
+  if (memorySelected && !memNode(memorySelected)) memorySelected = "";
+  body.innerHTML = '<p class="mem-error">' + escapeHtml(memoryError || "") + '</p>' +
+    '<p class="mem-hint">Chaque note est un nœud. Un lien relie deux notes qui vont ensemble. Le nombre sur le nœud est son poids. Sur un petit écran, la liste reprend le même graphe, fait par fait.</p>' +
+    '<div class="mem-legend">' + MEM_KINDS.map((kind) => '<span><i style="background:' + kind.color + '"></i>' + kind.label + '</span>').join("") + '</div>' +
+    '<div class="mem-canvas">' + memSvg() + '</div>' + memDetail() + memList();
+  const count = document.getElementById("mem-count");
+  const links = (memoryGraph.links || []).length;
+  count.textContent = nodes.length ? nodes.length + " nœud" + (nodes.length > 1 ? "s" : "") + " · " + links + " lien" + (links > 1 ? "s" : "") : "Aucun nœud";
+  body.querySelectorAll("[data-node]").forEach((el) => {
+    el.onclick = (event) => {
+      if (event.target.closest("[data-del], [data-unlink], form, select, button")) return;
+      memorySelected = el.dataset.node;
+      paintMemory();
+    };
+    el.onkeydown = (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.target !== el) return;
+      event.preventDefault();
+      memorySelected = el.dataset.node;
+      paintMemory();
+    };
+  });
+  body.querySelectorAll("[data-del]").forEach((button) => { button.onclick = () => memDelete(button.dataset.del); });
+  body.querySelectorAll("[data-unlink]").forEach((button) => {
+    button.onclick = () => memUnlink(button.dataset.unlink, button.dataset.unlinkTo, button.dataset.unlinkRel);
+  });
+  const linkForm = document.getElementById("mem-link-form");
+  if (linkForm) linkForm.onsubmit = memLink;
+}
+async function applyMemory(data) {
+  if (data && data.graph) memoryGraph = data.graph;
+  const bot = botBy(memoryBot);
+  if (bot && data && data.memory) bot.memory = data.memory;
+  memoryError = data && data.error ? data.error : "";
+  paintMemory();
+}
+async function openMemory(botId) {
+  memoryBot = botId;
+  memorySelected = "";
+  memoryError = "";
+  memoryGraph = {nodes: [], links: []};
+  document.getElementById("memory").className = "on";
+  paintMemory();
+  try {
+    const data = await api("/v1/bots/memory?id=" + encodeURIComponent(botId));
+    if (memoryBot !== botId) return;
+    await applyMemory(data.error ? {error: data.error, graph: {nodes: [], links: []}} : data);
+  } catch (problem) {
+    if (problem.message !== "auth" && memoryBot === botId) {
+      memoryError = "La mémoire n'a pas pu être lue.";
+      paintMemory();
+    }
+  }
+}
+function closeMemory() {
+  memoryBot = "";
+  document.getElementById("memory").className = "";
+}
+async function memAdd(event) {
+  event.preventDefault();
+  if (!memoryBot || memoryBusy) return;
+  const input = document.getElementById("mem-text");
+  const text = input.value.trim();
+  const kind = document.getElementById("mem-kind").value;
+  if (!text) { memoryError = "Écris d'abord ce qu'il faut retenir."; paintMemory(); return; }
+  memoryBusy = true;
+  try {
+    const data = await api("/v1/memory", {bot_id: memoryBot, text, kind});
+    if (data.error) { memoryError = data.error; paintMemory(); return; }
+    input.value = "";
+    memoryError = "";
+    memoryGraph = data.graph || memoryGraph;
+    const created = memNodes().slice().reverse().find((node) => node.kind === kind && node.text === text);
+    if (created) memorySelected = created.id;
+    const bot = botBy(memoryBot);
+    if (bot && data.memory) bot.memory = data.memory;
+    paintMemory();
+  } catch (problem) {
+    if (problem.message !== "auth") { memoryError = "L'ajout n'a pas marché. Réessaie."; paintMemory(); }
+  } finally {
+    memoryBusy = false;
+  }
+}
+async function memDelete(nodeId) {
+  if (!memoryBot || memoryBusy) return;
+  memoryBusy = true;
+  try {
+    const data = await api("/v1/bots/memory/delete", {id: memoryBot, node: nodeId});
+    if (data.error) { memoryError = data.error; paintMemory(); return; }
+    if (memorySelected === nodeId) memorySelected = "";
+    await applyMemory(data);
+    await load();
+  } catch (problem) {
+    if (problem.message !== "auth") { memoryError = "La suppression n'a pas marché. Réessaie."; paintMemory(); }
+  } finally {
+    memoryBusy = false;
+  }
+}
+async function memLink(event) {
+  event.preventDefault();
+  if (!memoryBot || !memorySelected || memoryBusy) return;
+  const target = document.getElementById("mem-target").value;
+  const rel = document.getElementById("mem-rel").value;
+  memoryBusy = true;
+  try {
+    const data = await api("/v1/bots/memory/link", {id: memoryBot, from: memorySelected, to: target, rel});
+    if (data.error) { memoryError = data.error; paintMemory(); return; }
+    memoryError = "";
+    await applyMemory(data);
+  } catch (problem) {
+    if (problem.message !== "auth") { memoryError = "Le lien n'a pas été ajouté. Réessaie."; paintMemory(); }
+  } finally {
+    memoryBusy = false;
+  }
+}
+async function memUnlink(source, target, rel) {
+  if (!memoryBot || memoryBusy) return;
+  memoryBusy = true;
+  try {
+    const data = await api("/v1/bots/memory/unlink", {id: memoryBot, from: source, to: target, rel});
+    if (data.error) { memoryError = data.error; paintMemory(); return; }
+    memoryError = "";
+    await applyMemory(data);
+  } catch (problem) {
+    if (problem.message !== "auth") { memoryError = "Le lien n'a pas été retiré. Réessaie."; paintMemory(); }
+  } finally {
+    memoryBusy = false;
+  }
+}
+document.getElementById("mem-add").onsubmit = memAdd;
+document.getElementById("memory-close").onclick = closeMemory;
+document.getElementById("mem-done").onclick = closeMemory;
+document.getElementById("memory").onclick = (event) => { if (event.target.id === "memory") closeMemory(); };
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("memory").className === "on") closeMemory();
 });
 </script>
 </body>

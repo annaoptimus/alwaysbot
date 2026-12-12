@@ -617,6 +617,13 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 except ValueError as exc:
                     self._send(400, {"error": str(exc)})
                 return
+            if path == "/v1/bots/memory":
+                bot_id = (parse_qs(query).get("id") or [""])[0]
+                try:
+                    self._send(200, studio.memory_view(bot_id))
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)})
+                return
             if path.startswith("/v1/connectors/") and path.endswith("/start"):
                 service = path[len("/v1/connectors/"):-len("/start")]
                 if service in GOOGLE_SERVICES:
@@ -1077,7 +1084,40 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(200, studio.view(me))
                     return
                 if path == "/v1/memory":
-                    self._send(200, {"memory": studio.remember(str(body.get("bot_id") or ""), str(body.get("text") or ""))})
+                    bot_id = str(body.get("bot_id") or "")
+                    try:
+                        memory = studio.remember(bot_id, str(body.get("text") or ""), str(body.get("kind") or "fact"))
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    graph = {"nodes": [], "links": []}
+                    if studio.has_bot(bot_id):
+                        try:
+                            graph = studio.memory_view(bot_id)["graph"]
+                        except LookupError:
+                            graph = {"nodes": [], "links": []}
+                    self._send(200, {"memory": memory, "graph": graph})
+                    return
+                if path in ("/v1/bots/memory/delete", "/v1/bots/memory/link", "/v1/bots/memory/unlink"):
+                    bot_id = str(body.get("id") or body.get("bot_id") or "")
+                    try:
+                        if path.endswith("/delete"):
+                            saved = studio.forget_memory_node(bot_id, str(body.get("node") or ""))
+                        elif path.endswith("/unlink"):
+                            saved = studio.unlink_memory(
+                                bot_id, str(body.get("from") or ""), str(body.get("to") or ""), str(body.get("rel") or "")
+                            )
+                        else:
+                            saved = studio.link_memory(
+                                bot_id, str(body.get("from") or ""), str(body.get("to") or ""), str(body.get("rel") or "")
+                            )
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, saved)
                     return
                 if path == "/v1/chats/unread":
                     if not studio.can_access_chat(str(body.get("id") or ""), me):
