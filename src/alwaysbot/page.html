@@ -73,6 +73,25 @@
   #pop { display: none; position: fixed; z-index: 6; background: #161616; border: 1px solid #333; border-radius: 12px; min-width: 180px; padding: 6px; }
   #pop.on { display: grid; }
   #pop button { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 10px 12px; }
+  #pop button:hover, #pop button:focus-visible { background: #242424; outline: none; }
+  #pop button:disabled { color: #666; }
+  #rename { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #rename.on { display: grid; }
+  #rename form { width: min(420px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #rename h1 { font-size: 18px; }
+  #rename input { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font-size: 16px; width: 100%; }
+  #rename input:focus { outline: none; border-color: #666; }
+  #rename-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #rename-error:empty { display: none; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .actions button { border: 0; border-radius: 999px; padding: 9px 16px; background: #242424; }
+  .actions button:hover { background: #303030; }
+  .actions .primary { background: #f3f3f3; color: #000; }
+  .actions .primary:hover { background: #fff; }
+  .actions .primary:disabled { background: #555; color: #bbb; cursor: default; }
+  .row { -webkit-touch-callout: none; }
+  #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  #toast.on { display: block; }
   @media (max-width: 800px) {
     aside { position: fixed; inset: 0 auto 0 0; z-index: 3; transform: translateX(-105%); transition: transform .18s ease; }
     aside.on { transform: none; }
@@ -121,7 +140,19 @@
     </form>
   </main>
 </div>
-<div id="pop"></div>
+<div id="pop" role="menu"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="rename">
+  <form id="rename-form">
+    <h1 id="rename-title">Renommer</h1>
+    <input id="rename-name" placeholder="Nom" maxlength="80" autocomplete="off" aria-label="Nouveau nom">
+    <p id="rename-error"></p>
+    <div class="actions">
+      <button type="button" id="rename-cancel">Annuler</button>
+      <button class="primary" id="rename-save" type="submit">Renommer</button>
+    </div>
+  </form>
+</div>
 <div id="modal">
   <form id="create">
     <h1 id="modal-title">Nouveau</h1>
@@ -142,6 +173,9 @@ let foundFor = "";
 let searchTimer = 0;
 let searchSeq = 0;
 let hitQuery = "";
+let view = {kind: "home", id: ""};
+let renaming = null;
+let toastTimer = 0;
 const log = document.getElementById("log");
 const drawer = document.getElementById("drawer");
 const shade = document.getElementById("shade");
@@ -163,15 +197,141 @@ function avatar(name, paint, icon) {
   return '<span class="avatar" style="background:' + paint + '">' + (icon || letter(name)) + '</span>';
 }
 function hidePop() { document.getElementById("pop").className = ""; }
+let longPressed = false;
 function showPop(event, actions) {
   event.preventDefault();
   event.stopPropagation();
   const pop = document.getElementById("pop");
-  pop.innerHTML = actions.map((action, index) => '<button type="button" data-i="' + index + '">' + action.label + '</button>').join("");
+  pop.innerHTML = actions.map((action, index) => '<button type="button" role="menuitem" data-i="' + index + '">' + escapeHtml(action.label) + '</button>').join("");
   pop.className = "on";
-  pop.style.left = Math.min(event.clientX, window.innerWidth - 200) + "px";
-  pop.style.top = Math.min(event.clientY, window.innerHeight - 220) + "px";
-  pop.querySelectorAll("button").forEach((button) => { button.onclick = () => { hidePop(); actions[button.dataset.i].run(); }; });
+  const x = event.clientX || 16;
+  const y = event.clientY || 16;
+  pop.style.left = "0px";
+  pop.style.top = "0px";
+  const box = pop.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8)) + "px";
+  pop.style.top = Math.max(8, Math.min(y, window.innerHeight - box.height - 8)) + "px";
+  pop.querySelectorAll("button").forEach((button) => { button.onclick = (click) => { click.stopPropagation(); hidePop(); actions[button.dataset.i].run(); }; });
+  const first = pop.querySelector("button");
+  if (first && event.type !== "touchstart" && matchMedia("(hover: hover)").matches) first.focus({preventScroll: true});
+}
+document.addEventListener("keydown", (event) => {
+  const pop = document.getElementById("pop");
+  if (pop.className !== "on") return;
+  const buttons = Array.from(pop.querySelectorAll("button"));
+  const index = buttons.indexOf(document.activeElement);
+  if (event.key === "Escape") { hidePop(); }
+  else if (event.key === "ArrowDown") { event.preventDefault(); buttons[(index + 1) % buttons.length].focus(); }
+  else if (event.key === "ArrowUp") { event.preventDefault(); buttons[(index - 1 + buttons.length) % buttons.length].focus(); }
+});
+window.addEventListener("resize", hidePop);
+document.getElementById("side").addEventListener("scroll", hidePop);
+function toast(text) {
+  const node = document.getElementById("toast");
+  node.textContent = text;
+  node.className = "on";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.className = ""; }, 2200);
+}
+function bindMenu(row, open) {
+  row.oncontextmenu = (event) => {
+    if (longPressed) { event.preventDefault(); return; }
+    open(event);
+  };
+  let timer = 0;
+  let startX = 0;
+  let startY = 0;
+  const cancel = () => { clearTimeout(timer); timer = 0; };
+  row.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1 || event.target.closest(".pin")) return;
+    const touch = event.touches[0];
+    startX = touch.clientX;
+    startY = touch.clientY;
+    cancel();
+    timer = setTimeout(() => {
+      timer = 0;
+      longPressed = true;
+      if (navigator.vibrate) navigator.vibrate(10);
+      open({type: "touchstart", clientX: startX, clientY: startY, preventDefault() {}, stopPropagation() {}});
+      setTimeout(() => { longPressed = false; }, 700);
+    }, 480);
+  }, {passive: true});
+  row.addEventListener("touchmove", (event) => {
+    const touch = event.touches[0];
+    if (timer && (Math.abs(touch.clientX - startX) > 10 || Math.abs(touch.clientY - startY) > 10)) cancel();
+  }, {passive: true});
+  row.addEventListener("touchend", (event) => { cancel(); if (longPressed) event.preventDefault(); });
+  row.addEventListener("touchcancel", cancel);
+  row.addEventListener("click", (event) => {
+    if (longPressed) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+}
+function currentName(kind, id) {
+  if (kind === "bot") { const bot = botBy(id); return bot ? bot.name : ""; }
+  if (kind === "project") { const project = studio.projects.find((item) => item.id === id); return project ? project.name : ""; }
+  const chat = studio.chats.find((item) => item.id === id);
+  return chat ? (chat.title || "") : "";
+}
+function openRename(kind, id) {
+  const labels = {bot: "Renommer le bot", project: "Renommer le projet", chat: "Renommer la discussion"};
+  renaming = {kind, id, before: currentName(kind, id)};
+  document.getElementById("rename-title").textContent = labels[kind];
+  const input = document.getElementById("rename-name");
+  input.value = renaming.before;
+  input.placeholder = kind === "chat" ? "Titre de la discussion" : "Nom";
+  document.getElementById("rename-error").textContent = "";
+  document.getElementById("rename").className = "on";
+  setTimeout(() => { input.focus(); input.select(); }, 30);
+}
+function closeRename() {
+  document.getElementById("rename").className = "";
+  renaming = null;
+}
+document.getElementById("rename-cancel").onclick = closeRename;
+document.getElementById("rename").onclick = (event) => { if (event.target.id === "rename") closeRename(); };
+document.getElementById("rename-name").onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); closeRename(); } };
+document.getElementById("rename-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!renaming) return;
+  const target = renaming;
+  const name = document.getElementById("rename-name").value.replace(/\s+/g, " ").trim();
+  const error = document.getElementById("rename-error");
+  if (!name) { error.textContent = "Le nom ne peut pas être vide."; return; }
+  if (name === target.before) { closeRename(); return; }
+  const save = document.getElementById("rename-save");
+  save.disabled = true;
+  try {
+    const result = await api("/v1/items/rename", {kind: target.kind, id: target.id, name});
+    if (result.error) { error.textContent = result.error; return; }
+    closeRename();
+    await load();
+    if (document.getElementById("find").value.trim()) await runSearch();
+    await refreshTitle();
+    toast("Renommé en « " + name + " »");
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "Le renommage n'a pas marché. Réessaie.";
+  } finally {
+    save.disabled = false;
+  }
+};
+async function refreshTitle() {
+  if (view.kind === "chat" && current) {
+    const data = await api("/v1/chats?id=" + encodeURIComponent(current.id));
+    if (data.chat) {
+      current = data.chat;
+      const bot = botBy(current.bot_id);
+      document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (current.title ? " · " + current.title : "");
+      const emptyTitle = log.querySelector(".empty h1");
+      if (emptyTitle && bot && !current.messages.length) emptyTitle.textContent = bot.name;
+    }
+  } else if (view.kind === "project") {
+    const project = studio.projects.find((item) => item.id === view.id);
+    if (project) {
+      document.getElementById("title").textContent = project.name;
+      const heading = log.querySelector(".empty h1");
+      if (heading) heading.textContent = project.name;
+    }
+  }
 }
 document.addEventListener("click", hidePop);
 function escapeHtml(text) {
@@ -215,7 +375,7 @@ function paintSide() {
   const botRow = (bot) => {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread);
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
-      '<span class="grow">' + bot.name + '</span>' +
+      '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (unread ? '<span class="dot"></span>' : '') +
       '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
   };
@@ -226,11 +386,11 @@ function paintSide() {
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
-    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + project.name + '</span></button>').join("") +
+    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>').join("") +
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + (chat.title || "Nouvelle discussion") + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -282,37 +442,42 @@ function bindSide() {
   });
   document.querySelectorAll("[data-project]").forEach((row) => { row.onclick = () => openProject(row.dataset.project); });
   document.querySelectorAll("[data-bot]").forEach((row) => {
-    row.oncontextmenu = (event) => {
+    bindMenu(row, (event) => {
       const bot = botBy(row.dataset.bot);
+      if (!bot) return;
       showPop(event, [
+        {label: "Renommer", run: () => openRename("bot", bot.id)},
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
         {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")}
       ]);
-    };
+    });
   });
   document.querySelectorAll("[data-project]").forEach((row) => {
-    row.oncontextmenu = (event) => {
+    bindMenu(row, (event) => {
       const project = studio.projects.find((item) => item.id === row.dataset.project);
+      if (!project) return;
       showPop(event, [
+        {label: "Renommer", run: () => openRename("project", project.id)},
         {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }}
       ]);
-    };
+    });
   });
   document.querySelectorAll("[data-chat]").forEach((row) => {
-    row.oncontextmenu = (event) => {
+    bindMenu(row, (event) => {
       const chat = studio.chats.find((item) => item.id === row.dataset.chat);
       if (!chat) return;
       showPop(event, [
+        {label: "Renommer", run: () => openRename("chat", chat.id)},
         {label: chat.unread ? "Marquer comme lu" : "Marquer comme non lu", run: async () => {
           if (chat.unread) await api("/v1/chats/read", {id: chat.id});
           else await api("/v1/chats/unread", {id: chat.id});
           await load();
         }}
       ]);
-    };
+    });
   });
   document.querySelectorAll("[data-chat]").forEach((row) => { row.onclick = () => openChat(row.dataset.chat, row.dataset.hit ? document.getElementById("find").value.trim() : ""); });
 }
@@ -323,6 +488,7 @@ function showEmpty(title, note) {
 async function showConnectors() {
   closeDrawer();
   current = null;
+  view = {kind: "connectors", id: ""};
   document.getElementById("title").textContent = "Connecteurs";
   const data = await api("/v1/connectors");
   log.innerHTML = '<div style="max-width:760px;margin:0 auto;display:grid;gap:10px">' +
@@ -355,13 +521,29 @@ async function showConnectors() {
 function showLibrary() {
   closeDrawer();
   current = null;
+  view = {kind: "library", id: ""};
   document.getElementById("title").textContent = "Bibliothèque";
   const lines = studio.chats.map((chat) => {
     const bot = botBy(chat.bot_id);
     return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + (chat.title || "Sans titre") + '</span></button>';
   }).join("") || '<p class="muted">Rien pour l’instant.</p>';
   log.innerHTML = '<div style="max-width:760px;margin:0 auto">' + lines + '</div>';
-  log.querySelectorAll("[data-chat]").forEach((row) => { row.onclick = () => openChat(row.dataset.chat); });
+  log.querySelectorAll("[data-chat]").forEach((row) => {
+    row.onclick = () => openChat(row.dataset.chat);
+    bindMenu(row, (event) => {
+      const chat = studio.chats.find((item) => item.id === row.dataset.chat);
+      if (!chat) return;
+      showPop(event, [
+        {label: "Renommer", run: () => openRename("chat", chat.id)},
+        {label: chat.unread ? "Marquer comme lu" : "Marquer comme non lu", run: async () => {
+          if (chat.unread) await api("/v1/chats/read", {id: chat.id});
+          else await api("/v1/chats/unread", {id: chat.id});
+          await load();
+          showLibrary();
+        }}
+      ]);
+    });
+  });
 }
 async function openChat(id, query) {
   closeDrawer();
@@ -369,6 +551,7 @@ async function openChat(id, query) {
   const chat = data.chat;
   if (!chat) return;
   current = chat;
+  view = {kind: "chat", id: chat.id};
   const bot = botBy(chat.bot_id);
   document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
   log.innerHTML = "";
@@ -415,6 +598,8 @@ async function openNewChat() {
 }
 async function openProject(id) {
   closeDrawer();
+  current = null;
+  view = {kind: "project", id};
   const project = studio.projects.find((item) => item.id === id);
   document.getElementById("title").textContent = project ? project.name : "Projet";
   const chats = studio.chats.filter((chat) => chat.project_id === id);
@@ -426,7 +611,14 @@ async function openProject(id) {
     await load();
     await openChat(data.chat.id);
   };
-  log.querySelectorAll("[data-chat]").forEach((row) => { row.onclick = () => openChat(row.dataset.chat); });
+  log.querySelectorAll("[data-chat]").forEach((row) => {
+    row.onclick = () => openChat(row.dataset.chat);
+    bindMenu(row, (event) => {
+      const chat = studio.chats.find((item) => item.id === row.dataset.chat);
+      if (!chat) return;
+      showPop(event, [{label: "Renommer", run: () => openRename("chat", chat.id)}]);
+    });
+  });
 }
 function addLine(role, text) {
   const empty = log.querySelector(".empty");
@@ -546,6 +738,7 @@ api("/v1/me").then(async (data) => {
   document.getElementById("app").className = "on";
   document.getElementById("who").textContent = data.email;
   await load();
+  view = {kind: "home", id: ""};
   showEmpty("AlwaysBot", "Choisis un bot, ou commence une discussion.");
 }).catch(() => showLogin());
 </script>

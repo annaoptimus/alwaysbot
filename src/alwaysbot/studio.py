@@ -61,7 +61,7 @@ class Studio:
             self._write({"seq": 0, "bots": [], "projects": [], "chats": []})
             for name, role, color in SEED:
                 self.add_bot(name, role, color)
-        self.ensure_bot("Grokcraft", "Améliore AlwaysBot, une ligne du cahier à la fois, après une sauvegarde.", "#d0d0d0", "🛠")
+        self.ensure_bot("Grokcraft", "Améliore AlwaysBot, une ligne du cahier à la fois, après une sauvegarde.", "#d0d0d0", "🛠", key="grokcraft")
 
     def _read(self) -> dict:
         data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -107,11 +107,44 @@ class Studio:
         self._ensure_home(bot)
         return bot
 
-    def ensure_bot(self, name: str, role: str, color: str, icon: str) -> None:
+    def ensure_bot(self, name: str, role: str, color: str, icon: str, key: str = "") -> None:
         data = self._read()
-        if any(bot["name"] == name for bot in data["bots"]):
+        if key and key in data.get("ensured", []):
             return
-        self.add_bot(name, role, color, icon)
+        if any(bot["name"] == name or (key and bot.get("ensured") == key) for bot in data["bots"]):
+            if key:
+                for bot in data["bots"]:
+                    if bot["name"] == name or bot.get("ensured") == key:
+                        bot["ensured"] = key
+                data.setdefault("ensured", []).append(key)
+                self._write(data)
+            return
+        bot = self.add_bot(name, role, color, icon)
+        if key:
+            data = self._read()
+            for item in data["bots"]:
+                if item["id"] == bot["id"]:
+                    item["ensured"] = key
+            data.setdefault("ensured", []).append(key)
+            self._write(data)
+
+    def rename(self, kind: str, item_id: str, name: str) -> dict:
+        """Rename a bot, a project or a discussion. The id, folder, memory and messages stay the same."""
+        clean = " ".join(str(name or "").split())
+        if kind not in ("bot", "project", "chat"):
+            raise ValueError("On ne peut renommer qu'un bot, un projet ou une discussion.")
+        if not clean:
+            raise ValueError("Le nom ne peut pas être vide.")
+        if len(clean) > 80:
+            raise ValueError("Le nom est trop long : 80 caractères au plus.")
+        data = self._read()
+        items = data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]
+        for item in items:
+            if item["id"] == item_id:
+                item["title" if kind == "chat" else "name"] = clean
+                self._write(data)
+                return item
+        raise LookupError("Cet élément n'existe plus.")
 
     def _ensure_home(self, bot: dict) -> Path:
         folder = self.path.parent / bot["home"]

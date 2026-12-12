@@ -212,6 +212,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     studio.move(str(body.get("kind") or ""), str(body.get("id") or ""), int(body.get("direction") or -1))
                     self._send(200, studio.view())
                     return
+                if path == "/v1/items/rename":
+                    try:
+                        item = studio.rename(str(body.get("kind") or ""), str(body.get("id") or ""), str(body.get("name") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"item": item})
+                    return
                 if path == "/v1/items/pin":
                     studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
                     self._send(200, studio.view())
