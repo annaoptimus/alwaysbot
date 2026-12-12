@@ -180,6 +180,51 @@
   @media (max-width: 560px) { .bot-chats-head { flex-wrap: wrap; } .bot-chats-head .primary { margin-left: auto; } }
   #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   #toast.on { display: block; }
+  /* Shared project room (Buzz-style): humans and agents, threads under each message. */
+  .row.room-link { padding-left: 30px; padding-top: 6px; padding-bottom: 6px; font-size: 14px; color: #cfcfcf; }
+  .row.room-link .hash { width: 22px; text-align: center; color: #9a9a9a; flex: none; }
+  .row.room-link.here, .row.here-room { background: #1c1c1c; }
+  .room { max-width: 760px; margin: 0 auto; display: grid; gap: 4px; padding-top: 6px; }
+  .room-intro { color: #8d8d8d; font-size: 13px; text-align: center; padding: 10px 8px 14px; line-height: 1.45; }
+  .room-msg { border-radius: 12px; padding: 8px 10px; }
+  .room-msg:hover { background: #0e0e0e; }
+  .room-line { display: flex; gap: 10px; align-items: flex-start; }
+  .room-av { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; font-size: 14px; color: #fff; background: #2c2c2c; }
+  .room-av.agent { font-size: 16px; }
+  .room-body { flex: 1; min-width: 0; }
+  .room-who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+  .room-who b { font-weight: 600; }
+  .room-who .kind { font-size: 11px; color: #cfcfcf; border: 1px solid #3a3a3a; border-radius: 999px; padding: 0 6px; }
+  .room-who .when { color: #777; font-size: 12px; }
+  .room-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin-top: 2px; }
+  .room-text.err { color: #ff9b8a; font-size: 14px; }
+  .mention { color: #9ec5ff; background: rgba(90, 167, 255, .16); border-radius: 5px; padding: 0 4px; font-weight: 600; }
+  .room-model { color: #7d7d7d; font-size: 12px; margin-top: 2px; }
+  .room-thread { margin: 6px 0 0 42px; border-left: 2px solid #262626; padding-left: 12px; display: grid; gap: 8px; }
+  .room-thread .room-av { width: 26px; height: 26px; font-size: 13px; border-radius: 7px; }
+  .room-actions { margin-top: 3px; display: flex; gap: 10px; align-items: center; }
+  .room-actions button { border: 0; background: transparent; color: #8d8d8d; font-size: 12.5px; padding: 2px 0; }
+  .room-actions button:hover { color: #eee; }
+  .room-wait { color: #9a9a9a; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .room-wait .dots { display: inline-flex; gap: 3px; }
+  .room-wait .dots i { width: 5px; height: 5px; border-radius: 50%; background: #9a9a9a; animation: blink 1.2s infinite ease-in-out; }
+  .room-reply-form { display: flex; gap: 6px; margin-top: 4px; }
+  .room-reply-form input { flex: 1; min-width: 0; background: #141414; border: 1px solid #2c2c2c; border-radius: 10px; padding: 8px 10px; font-size: 16px; }
+  .room-reply-form input:focus { outline: none; border-color: #555; }
+  .room-reply-form button { border: 0; border-radius: 10px; background: #f3f3f3; color: #000; padding: 0 12px; min-width: 38px; height: 38px; flex: none; }
+  .room-reply-form .cancel { background: #222; color: #ddd; }
+  .room-error { max-width: 760px; margin: 8px auto; color: #ff9b8a; text-align: center; }
+  #composer { position: relative; }
+  #mentions { display: none; position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 4; background: #161616; border: 1px solid #333; border-radius: 12px; padding: 6px; max-height: 240px; overflow: auto; }
+  #mentions.on { display: grid; }
+  #mentions .mtitle { color: #8d8d8d; font-size: 12px; padding: 4px 10px; }
+  #mentions button { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 10px; }
+  #mentions button.on, #mentions button:hover { background: #242424; }
+  #mentions .role { color: #888; font-size: 12px; }
+  @media (max-width: 560px) {
+    .room-thread { margin-left: 16px; padding-left: 8px; }
+    .room-msg { padding: 8px 4px; }
+  }
   @media (max-width: 800px) {
     aside { position: fixed; inset: 0 auto 0 0; z-index: 3; transform: translateX(-105%); transition: transform .18s ease; }
     aside.on { transform: none; }
@@ -225,6 +270,7 @@
     </div>
     <div id="log"></div>
     <form id="composer">
+      <div id="mentions" role="listbox" aria-label="Agents du projet"></div>
       <input id="message" placeholder="Écris ici" autocomplete="off">
       <button id="send" type="submit" aria-label="Envoyer">↑</button>
     </form>
@@ -627,7 +673,8 @@ function paintSide() {
     (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span><button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
-    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>').join("") +
+    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>' +
+      '<button class="row room-link' + (view.kind === "room" && view.id === project.id ? " here-room" : "") + '" data-room="' + project.id + '" type="button" title="Pièce commune : humains et agents du projet"><span class="hash">#</span><span class="grow">Pièce commune</span></button>').join("") +
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
@@ -696,7 +743,8 @@ function bindSide() {
       await load();
     };
   });
-  document.querySelectorAll("[data-project]").forEach((row) => { row.onclick = () => openProject(row.dataset.project); });
+  document.querySelectorAll("[data-project]").forEach((row) => { row.onclick = () => { leaveRoom(); openProject(row.dataset.project); }; });
+  document.querySelectorAll("[data-room]").forEach((row) => { row.onclick = () => openRoom(row.dataset.room); });
   document.querySelectorAll("[data-bot]").forEach((row) => {
     bindMenu(row, (event) => {
       const bot = botBy(row.dataset.bot);
@@ -721,6 +769,7 @@ function bindSide() {
       const own = project.mine === "owner";
       showPop(event, [
         ...(own ? [{label: "Inviter", run: () => openShare(project.id)}] : []),
+        {label: "Pièce commune", run: () => openRoom(project.id)},
         {label: "Membres et mémoire", run: () => openShare(project.id)},
         ...(own ? [
           {label: "Renommer", run: () => openRename("project", project.id)},
@@ -750,10 +799,12 @@ function bindSide() {
 document.getElementById("head-new").onclick = () => { if (headBot) newChatWith(headBot, current && current.bot_id === headBot ? (current.project_id || "") : ""); };
 document.getElementById("head-chats").onclick = () => { if (headBot) showBotChats(headBot); };
 function showEmpty(title, note) {
+  leaveRoom();
   document.getElementById("title").textContent = title;
   log.innerHTML = '<div class="empty"><div><h1>' + title + '</h1><p class="muted">' + note + '</p></div></div>';
 }
 async function showConnectors() {
+  leaveRoom();
   setHeadActions("");
   closeDrawer();
   current = null;
@@ -815,6 +866,7 @@ function fileUrl(projectId, name, inline) {
 }
 let libraryFocus = "";
 async function showLibrary(focusProject) {
+  leaveRoom();
   setHeadActions("");
   closeDrawer();
   current = null;
@@ -1003,6 +1055,7 @@ async function openProjectFile(projectId, name) {
   document.getElementById("file-delete").onclick = () => deleteProjectFile(projectId, name);
 }
 async function openChat(id, query) {
+  leaveRoom();
   closeDrawer();
   const data = await api("/v1/chats?id=" + encodeURIComponent(id));
   const chat = data.chat;
@@ -1109,6 +1162,7 @@ function bindChatRows() {
   });
 }
 async function showBotChats(id) {
+  leaveRoom();
   closeDrawer();
   const bot = botBy(id);
   if (!bot) return;
@@ -1138,6 +1192,7 @@ async function openNewChat() {
   await newChatWith(bot.id, current && current.bot_id === bot.id ? (current.project_id || "") : "");
 }
 async function openProject(id) {
+  leaveRoom();
   closeDrawer();
   current = null;
   view = {kind: "project", id};
@@ -1145,7 +1200,7 @@ async function openProject(id) {
   document.getElementById("title").textContent = project ? project.name : "Projet";
   setHeadActions("");
   const chats = studio.chats.filter((chat) => chat.project_id === id && !isBlank(chat));
-  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button> <button class="ghost" id="share-in-project" type="button">Membres (' + (project && project.members ? project.members.length : 1) + ')</button></div></div>' +
+  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button> <button class="ghost" id="room-in-project" type="button"># Pièce commune</button> <button class="ghost" id="share-in-project" type="button">Membres (' + (project && project.members ? project.members.length : 1) + ')</button></div></div>' +
     chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {
     const bot = visibleBots()[0] || studio.bots[0];
@@ -1154,6 +1209,7 @@ async function openProject(id) {
     await openChat(data.chat.id);
   };
   document.getElementById("files-in-project").onclick = () => showLibrary(id);
+  document.getElementById("room-in-project").onclick = () => openRoom(id);
   document.getElementById("share-in-project").onclick = () => openShare(id);
   log.querySelectorAll("[data-chat]").forEach((row) => {
     row.onclick = () => openChat(row.dataset.chat);
@@ -1345,8 +1401,291 @@ document.getElementById("search-btn").onclick = () => {
   document.getElementById("find").focus();
   document.getElementById("find").select();
 };
+/* ---- Shared project room, like Buzz ---- */
+let room = null;
+let roomPrint = "";
+let roomTimer = 0;
+let roomSeq = 0;
+let roomReplyTo = "";
+let mentionItems = [];
+let mentionIndex = 0;
+let mentionRange = null;
+
+function roomTime(seconds) {
+  if (!seconds) return "";
+  const date = new Date(seconds * 1000);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return (sameDay ? "" : date.toLocaleDateString("fr-BE", {day: "numeric", month: "short"}) + " ") +
+    date.toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit"});
+}
+function roomFold(text) { return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+function mentionHtml(text, agents) {
+  const source = String(text == null ? "" : text);
+  const names = (agents || []).map((agent) => ({name: roomFold(agent.name).replace(/\s+/g, " ").trim()})).filter((item) => item.name);
+  names.sort((a, b) => b.name.length - a.name.length);
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    const at = source.indexOf("@", i);
+    if (at < 0) { out += escapeHtml(source.slice(i)); break; }
+    out += escapeHtml(source.slice(i, at));
+    const before = at > 0 ? source[at - 1] : "";
+    let hit = null;
+    if (!before || !/[\p{L}\p{N}._-]/u.test(before)) {
+      // Fold the rest, keeping where each folded character came from.
+      const folded = [];
+      const origin = [];
+      for (let k = at + 1; k < source.length; k++) {
+        for (const piece of source[k].normalize("NFD")) {
+          if (/[\u0300-\u036f]/.test(piece)) continue;
+          for (const low of piece.toLowerCase()) { folded.push(low); origin.push(k); }
+        }
+      }
+      const rest = folded.join("").replace(/\s/g, " ");
+      for (const item of names) {
+        if (rest.startsWith(item.name)) {
+          const after = rest[item.name.length] || "";
+          if (after && /[\p{L}\p{N}_]/u.test(after)) continue;
+          hit = origin[item.name.length - 1] + 1;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      out += '<span class="mention">' + escapeHtml(source.slice(at, hit)) + "</span>";
+      i = hit;
+    } else {
+      out += "@";
+      i = at + 1;
+    }
+  }
+  return out;
+}
+function roomAvatar(item) {
+  if (item.kind === "agent") return '<span class="room-av agent" style="background:' + escapeHtml(item.color || "#444") + '">' + escapeHtml(item.icon || "🤖") + "</span>";
+  return '<span class="room-av" style="background:' + (item.mine ? "#3d3d6b" : "#2f4a3c") + '">' + escapeHtml(letter(item.name === "Toi" ? "T" : item.name)) + "</span>";
+}
+function roomEntryHtml(item, agents) {
+  return '<div class="room-line">' + roomAvatar(item) + '<div class="room-body"><div class="room-who"><b>' + escapeHtml(item.name) + "</b>" +
+    (item.kind === "agent" ? '<span class="kind">agent</span>' : "") +
+    '<span class="when">' + escapeHtml(roomTime(item.at)) + "</span></div>" +
+    '<div class="room-text' + (item.error ? " err" : "") + '">' + mentionHtml(item.text, agents) + "</div>" +
+    (item.kind === "agent" && item.model && !item.error ? '<div class="room-model" title="Modèle qui a répondu : ' + escapeHtml(item.model) + '">' + escapeHtml(item.model) + "</div>" : "") +
+    "</div></div>";
+}
+function roomMessageHtml(message, agents) {
+  const thread = message.thread || [];
+  const waiting = message.waiting || [];
+  let html = '<div class="room-msg" data-room-msg="' + message.id + '">' + roomEntryHtml(message, agents);
+  if (thread.length || waiting.length || roomReplyTo === message.id) {
+    html += '<div class="room-thread">' + thread.map((item) => "<div>" + roomEntryHtml(item, agents) + "</div>").join("") +
+      waiting.map((item) => '<div class="room-wait" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + escapeHtml(item.name) + " répond…</span></div>").join("");
+    if (roomReplyTo === message.id) {
+      html += '<form class="room-reply-form" data-reply-form="' + message.id + '"><input maxlength="8000" placeholder="Répondre dans le fil (@ pour un agent)" autocomplete="off" aria-label="Répondre dans le fil">' +
+        '<button type="submit" aria-label="Envoyer la réponse">↑</button><button type="button" class="cancel" data-reply-cancel aria-label="Annuler">✕</button></form>';
+    }
+    html += "</div>";
+  }
+  const count = thread.length;
+  html += '<div class="room-actions" style="margin-left:42px"><button type="button" data-reply="' + message.id + '">' +
+    (count ? "💬 " + count + (count > 1 ? " réponses" : " réponse") + " · Répondre dans le fil" : "Répondre dans le fil") + "</button></div>";
+  return html + "</div>";
+}
+function paintRoom(data) {
+  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const before = log.scrollTop;
+  const active = document.activeElement;
+  const typing = active && active.closest && active.closest("[data-reply-form]") ? {id: active.closest("[data-reply-form]").dataset.replyForm, value: active.value, start: active.selectionStart} : null;
+  room = data;
+  const agents = data.agents || [];
+  const project = data.project || {};
+  const humans = (data.members || []).length;
+  document.getElementById("title").textContent = "# Pièce commune · " + (project.name || "Projet");
+  const intro = '<div class="room-intro">Pièce commune du projet ' + escapeHtml(project.name || "") + " : " + humans + (humans > 1 ? " membres" : " membre") +
+    " et les agents. Mentionne un agent avec @, il répond dans le fil. Tout le monde dans le projet voit la pièce.</div>";
+  log.innerHTML = '<div class="room">' + intro +
+    (data.messages.length ? data.messages.map((message) => roomMessageHtml(message, agents)).join("") : '<div class="room-intro">Aucun message pour l’instant. Écris le premier.</div>') +
+    "</div>";
+  log.querySelectorAll("[data-reply]").forEach((button) => {
+    button.onclick = () => {
+      roomReplyTo = button.dataset.reply;
+      paintRoom(room);
+      const input = log.querySelector('[data-reply-form="' + roomReplyTo + '"] input');
+      if (input) input.focus();
+    };
+  });
+  log.querySelectorAll("[data-reply-cancel]").forEach((button) => {
+    button.onclick = () => { roomReplyTo = ""; paintRoom(room); };
+  });
+  log.querySelectorAll("[data-reply-form]").forEach((form) => {
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const input = form.querySelector("input");
+      const text = input.value.trim();
+      if (!text) return;
+      const parent = form.dataset.replyForm;
+      input.disabled = true;
+      const result = await roomSend(text, parent);
+      if (result) roomReplyTo = "";
+      else input.disabled = false;
+      if (room) paintRoom(room);
+    };
+  });
+  if (typing) {
+    const input = log.querySelector('[data-reply-form="' + typing.id + '"] input');
+    if (input) { input.value = typing.value; input.focus(); try { input.setSelectionRange(typing.start, typing.start); } catch (e) {} }
+  }
+  if (stick) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = before;
+}
+function roomPrintOf(data) { return JSON.stringify([data.messages, data.members, data.agents, roomReplyTo]); }
+async function openRoom(projectId) {
+  closeDrawer();
+  current = null;
+  view = {kind: "room", id: projectId};
+  roomReplyTo = "";
+  setHeadActions("");
+  hideMentions();
+  const project = studio.projects.find((item) => item.id === projectId);
+  document.getElementById("title").textContent = "# Pièce commune" + (project ? " · " + project.name : "");
+  document.getElementById("message").placeholder = "Écris dans la pièce · @ pour mentionner un agent";
+  const seq = ++roomSeq;
+  const data = await api("/v1/rooms?project=" + encodeURIComponent(projectId));
+  if (seq !== roomSeq || view.kind !== "room" || view.id !== projectId) return;
+  if (data.error || !data.room) {
+    room = null;
+    document.getElementById("message").placeholder = "Écris ici";
+    log.innerHTML = '<div class="room-error">' + escapeHtml(data.error || "La pièce n'est pas accessible.") + "</div>";
+    return;
+  }
+  paintRoom(data.room);
+  roomPrint = roomPrintOf(data.room);
+  log.scrollTop = log.scrollHeight;
+  paintSide();
+  watchRoom(projectId, seq);
+}
+async function watchRoom(projectId, seq) {
+  clearTimeout(roomTimer);
+  const tick = async () => {
+    if (seq !== roomSeq || view.kind !== "room" || view.id !== projectId) return;
+    let data = null;
+    try { data = await api("/v1/rooms?project=" + encodeURIComponent(projectId)); } catch (error) { data = null; }
+    if (seq !== roomSeq || view.kind !== "room" || view.id !== projectId) return;
+    if (data && data.error) {
+      room = null;
+      document.getElementById("message").placeholder = "Écris ici";
+      log.innerHTML = '<div class="room-error">' + escapeHtml(data.error) + "</div>";
+      await load();
+      return;
+    }
+    if (data && data.room) {
+      const print = roomPrintOf(data.room);
+      if (print !== roomPrint) { paintRoom(data.room); roomPrint = roomPrintOf(data.room); }
+    }
+    roomTimer = setTimeout(tick, 1500);
+  };
+  roomTimer = setTimeout(tick, 1500);
+}
+async function roomSend(text, parent) {
+  const projectId = view.id;
+  let data = {};
+  try {
+    data = await api("/v1/rooms", {project: projectId, text, parent: parent || ""});
+  } catch (error) {
+    data = {error: "Message non envoyé. Vérifie la connexion."};
+  }
+  if (data.error || !data.room) { toast(data.error || "Message non envoyé."); return false; }
+  if (view.kind === "room" && view.id === projectId) {
+    paintRoom(data.room);
+    roomPrint = roomPrintOf(data.room);
+    log.scrollTop = log.scrollHeight;
+  }
+  return true;
+}
+function leaveRoom() {
+  if (view.kind === "room") {
+    roomSeq += 1;
+    clearTimeout(roomTimer);
+    room = null;
+    document.getElementById("message").placeholder = "Écris ici";
+    hideMentions();
+  }
+}
+/* Mention suggestions: typing @ in the room proposes the project's agents. */
+function hideMentions() {
+  const box = document.getElementById("mentions");
+  box.className = "";
+  box.innerHTML = "";
+  mentionItems = [];
+  mentionRange = null;
+}
+function mentionQuery() {
+  if (view.kind !== "room" || !room) return null;
+  const input = document.getElementById("message");
+  const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const before = input.value.slice(0, pos);
+  const match = /(^|[^\p{L}\p{N}._@-])@([^\n@]{0,40})$/u.exec(before);
+  if (!match) return null;
+  return {start: pos - match[2].length - 1, end: pos, query: roomFold(match[2])};
+}
+function updateMentions() {
+  const found = mentionQuery();
+  if (!found) { hideMentions(); return; }
+  const agents = (room && room.agents) || [];
+  mentionItems = agents.filter((agent) => !found.query.trim() || roomFold(agent.name).includes(found.query.trim())).slice(0, 8);
+  mentionRange = found;
+  const box = document.getElementById("mentions");
+  if (!mentionItems.length) { hideMentions(); return; }
+  if (mentionIndex >= mentionItems.length) mentionIndex = 0;
+  box.innerHTML = '<div class="mtitle">Mentionner un agent</div>' + mentionItems.map((agent, index) =>
+    '<button type="button" role="option" data-mention="' + index + '" class="' + (index === mentionIndex ? "on" : "") + '">' +
+    avatar(agent.name, agent.color, agent.icon) + '<span class="grow">@' + escapeHtml(agent.name) +
+    (agent.role ? ' <span class="role">· ' + escapeHtml(agent.role) + "</span>" : "") + "</span></button>").join("");
+  box.className = "on";
+  box.querySelectorAll("[data-mention]").forEach((button) => {
+    button.onmousedown = (event) => event.preventDefault();
+    button.onclick = () => pickMention(Number(button.dataset.mention));
+  });
+}
+function pickMention(index) {
+  const agent = mentionItems[index];
+  if (!agent || !mentionRange) return;
+  const input = document.getElementById("message");
+  const insert = "@" + agent.name + " ";
+  input.value = input.value.slice(0, mentionRange.start) + insert + input.value.slice(mentionRange.end);
+  const caret = mentionRange.start + insert.length;
+  hideMentions();
+  input.focus();
+  try { input.setSelectionRange(caret, caret); } catch (e) {}
+}
+document.getElementById("message").addEventListener("input", () => { mentionIndex = 0; updateMentions(); });
+document.getElementById("message").addEventListener("click", updateMentions);
+document.getElementById("message").addEventListener("keydown", (event) => {
+  if (!mentionItems.length) return;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    mentionIndex = (mentionIndex + (event.key === "ArrowDown" ? 1 : mentionItems.length - 1)) % mentionItems.length;
+    updateMentions();
+  } else if (event.key === "Enter" || event.key === "Tab") {
+    event.preventDefault();
+    pickMention(mentionIndex);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    hideMentions();
+  }
+});
+document.getElementById("message").addEventListener("blur", () => setTimeout(hideMentions, 150));
 document.getElementById("composer").onsubmit = async (event) => {
   event.preventDefault();
+  if (view.kind === "room") {
+    const field = document.getElementById("message");
+    const text = field.value.trim();
+    if (!text || !room) return;
+    field.value = "";
+    hideMentions();
+    if (!(await roomSend(text, ""))) field.value = text;
+    return;
+  }
   if (!current) { await openNewChat(); }
   const input = document.getElementById("message");
   const text = input.value.trim();

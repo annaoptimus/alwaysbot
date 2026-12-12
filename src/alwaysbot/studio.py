@@ -720,6 +720,339 @@ class Studio:
         results.extend(chats[:limit])
         return results
 
+    # ---- shared project room (Buzz-style) --------------------------------
+
+    def _room(self, data: dict, project_id: str, actor: str) -> tuple[dict, dict, dict]:
+        """The project, the member, and the project's room. Only members reach the room."""
+        project = self._project(data, project_id)
+        member = self._member(project, self.identity(actor))
+        if member is None:
+            raise PermissionError("Tu n'es pas membre de ce projet.")
+        rooms = data.setdefault("rooms", {})
+        room = rooms.setdefault(project_id, {"messages": []})
+        room.setdefault("messages", [])
+        return project, member, room
+
+    def _room_names(self, data: dict, project: dict) -> dict:
+        names = {m["id"]: m["name"] for m in project["members"]}
+        names.setdefault(OWNER, "Propriétaire")
+        return names
+
+    def room_agents(self, data: dict | None = None) -> list[dict]:
+        """The agents that can be mentioned in a room: every bot, hidden ones included."""
+        data = data or self._read()
+        bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
+        return [
+            {"id": bot["id"], "name": bot["name"], "icon": bot.get("icon") or "🤖", "color": bot.get("color") or "#444", "role": bot.get("role") or ""}
+            for bot in bots
+        ]
+
+    def find_mentions(self, text: str, bots: list[dict] | None = None) -> list[str]:
+        """Ids of the bots mentioned with @Name, in the order they appear, each once.
+
+        Case and accents do not matter. A name with spaces works as it is (@Manager Chismile).
+        The name must end at a word boundary, and the @ must not follow a letter (an email is not a mention).
+        """
+        bots = bots if bots is not None else self.room_agents()
+        folded, origin = _fold(text or "")
+        table = []
+        for bot in bots:
+            name = _fold(" ".join(str(bot.get("name") or "").split()))[0]
+            if name:
+                table.append((name, bot["id"]))
+        table.sort(key=lambda item: len(item[0]), reverse=True)
+        found: list[str] = []
+        index = 0
+        while True:
+            at = folded.find("@", index)
+            if at < 0:
+                break
+            index = at + 1
+            if at > 0 and (folded[at - 1].isalnum() or folded[at - 1] in "._-"):
+                continue
+            rest = folded[at + 1:]
+            for name, bot_id in table:
+                if rest.startswith(name):
+                    after = rest[len(name):len(name) + 1]
+                    if after and (after.isalnum() or after == "_"):
+                        continue
+                    if bot_id not in found:
+                        found.append(bot_id)
+                    index = at + 1 + len(name)
+                    break
+        return found
+
+    def _room_public(self, data: dict, project: dict, room: dict, actor: str) -> dict:
+        names = self._room_names(data, project)
+        bots = {bot["id"]: bot for bot in data["bots"]}
+        me = self.identity(actor)
+
+        def human(item: dict) -> dict:
+            author = item.get("author") or OWNER
+            return {
+                "id": item["id"],
+                "kind": "human",
+                "author": author,
+                "name": "Toi" if author == me else names.get(author, item.get("author_name") or author),
+                "mine": author == me,
+                "text": item.get("text", ""),
+                "at": item.get("at", 0),
+                "mentions": list(item.get("mentions") or []),
+            }
+
+        messages = []
+        for message in room["messages"]:
+            out = human(message)
+            thread = []
+            for reply in message.get("thread") or []:
+                if reply.get("kind") == "agent":
+                    bot = bots.get(reply.get("bot_id") or "")
+                    item = {
+                        "id": reply["id"],
+                        "kind": "agent",
+                        "bot_id": reply.get("bot_id") or "",
+                        "name": bot["name"] if bot else reply.get("bot_name") or "Agent",
+                        "icon": (bot.get("icon") if bot else "") or "🤖",
+                        "color": (bot.get("color") if bot else "") or "#444",
+                        "text": reply.get("text", ""),
+                        "at": reply.get("at", 0),
+                    }
+                    if reply.get("model"):
+                        item["model"] = reply["model"]
+                    if reply.get("error"):
+                        item["error"] = True
+                else:
+                    item = human(reply)
+                thread.append(item)
+            out["thread"] = thread
+            out["waiting"] = [
+                {"bot_id": w["bot_id"], "name": (bots.get(w["bot_id"]) or {}).get("name") or w.get("bot_name") or "Agent"}
+                for w in message.get("waiting") or []
+            ]
+            messages.append(out)
+        return {
+            "project": {"id": project["id"], "name": project["name"], "icon": project.get("icon") or "▣"},
+            "members": [
+                {"id": m["id"], "name": m["name"], "role": m.get("role", "member"), "status": m.get("status", "actif")}
+                for m in project["members"]
+            ],
+            "agents": self.room_agents(data),
+            "messages": messages,
+            "me": me,
+        }
+
+    def room_view(self, project_id: str, actor: str) -> dict:
+        """The shared room of a project: same messages and threads for every member."""
+        with self.lock:
+            data = self._read()
+            changed = project_id not in (data.get("rooms") or {})
+            project, member, room = self._room(data, project_id, actor)
+            data.setdefault("rooms", {})[project_id] = room
+            if member.get("status") != "actif":
+                member["status"] = "actif"
+                changed = True
+            if changed:
+                self._write(data)
+            return self._room_public(data, project, room, actor)
+
+    def _clean_room_text(self, text: str) -> str:
+        clean = str(text or "").replace("\r\n", "\n").strip()
+        if not clean:
+            raise ValueError("Écris un message.")
+        if len(clean) > 8000:
+            raise ValueError("Message trop long : 8000 caractères au plus.")
+        return clean
+
+    def room_post(self, project_id: str, actor: str, text: str, parent: str = "") -> tuple[dict, list[str]]:
+        """Post in the room, or in the thread of a room message when parent is given.
+
+        Returns the room and the ids of the root messages where a mentioned agent must answer.
+        """
+        with self.lock:
+            data = self._read()
+            project, member, room = self._room(data, project_id, actor)
+            clean = self._clean_room_text(text)
+            actor_id = self.identity(actor)
+            bots = self.room_agents(data)
+            mentions = self.find_mentions(clean, bots)
+            entry = {
+                "id": self._next(data, "r"),
+                "kind": "human",
+                "author": actor_id,
+                "author_name": member.get("name") or actor_id,
+                "text": clean,
+                "at": int(time.time()),
+                "mentions": mentions,
+            }
+            if member.get("status") != "actif":
+                member["status"] = "actif"
+            pending: list[str] = []
+            if parent:
+                root = next((m for m in room["messages"] if m["id"] == parent), None)
+                if root is None:
+                    raise LookupError("Ce message n'existe plus dans la pièce.")
+                root.setdefault("thread", []).append(entry)
+                target = root
+            else:
+                entry["thread"] = []
+                entry["waiting"] = []
+                room["messages"].append(entry)
+                target = entry
+            for bot_id in mentions:
+                target.setdefault("waiting", []).append({"bot_id": bot_id, "ask": entry["id"]})
+            if mentions:
+                pending.append(target["id"])
+            data.setdefault("rooms", {})[project_id] = room
+            self._write(data)
+            return self._room_public(data, project, room, actor), pending
+
+    def room_claim(self, project_id: str, root_id: str) -> dict | None:
+        """Take the next waiting agent answer of one thread, or None when nothing waits."""
+        with self.lock:
+            data = self._read()
+            room = (data.get("rooms") or {}).get(project_id)
+            if not room:
+                return None
+            root = next((m for m in room["messages"] if m["id"] == root_id), None)
+            if root is None:
+                return None
+            waiting = root.get("waiting") or []
+            while waiting:
+                job = waiting[0]
+                if job.get("busy"):
+                    return None
+                ask_id = job.get("ask") or root_id
+                ask = root if ask_id == root_id else next((r for r in root.get("thread") or [] if r["id"] == ask_id), None)
+                if ask is None:
+                    waiting.pop(0)
+                    continue
+                job["busy"] = True
+                self._write(data)
+                return {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id}
+            if "waiting" in root:
+                root["waiting"] = waiting
+            return None
+
+    def room_context(self, project_id: str, root_id: str, job: dict) -> tuple[str, list[dict], str]:
+        """What the mentioned agent reads: its brief, the room and the thread as history, and the question."""
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            room = (data.get("rooms") or {}).get(project_id) or {"messages": []}
+            root = next((m for m in room["messages"] if m["id"] == root_id), None)
+            bot = next((b for b in data["bots"] if b["id"] == job["bot_id"]), None)
+            if root is None or bot is None:
+                raise LookupError("Ce fil n'existe plus.")
+            names = self._room_names(data, project)
+            bots = {b["id"]: b for b in data["bots"]}
+
+            def who(item: dict) -> str:
+                if item.get("kind") == "agent":
+                    other = bots.get(item.get("bot_id") or "")
+                    return (other["name"] if other else item.get("bot_name") or "Agent") + " (agent)"
+                return names.get(item.get("author") or OWNER, item.get("author_name") or "un membre")
+
+            brief = ["Tu es " + bot["name"] + ", un bot AlwaysBot."]
+            role = str(bot.get("role") or "").strip()
+            if role:
+                brief.append("Ton rôle : " + role)
+            instructions = str(bot.get("instructions") or "").strip()
+            if instructions:
+                brief.append("Tes instructions :\n" + instructions)
+            memory = [str(m).strip() for m in bot.get("memory") or [] if str(m).strip()]
+            if memory:
+                brief.append("Ce que tu dois retenir :\n" + "\n".join("- " + m for m in memory))
+            humans = ", ".join(m["name"] for m in project["members"])
+            agents = ", ".join(b["name"] for b in data["bots"])
+            brief.append(
+                "Projet « " + project["name"] + " » : tu es dans la pièce commune du projet, avec ses membres (" + humans
+                + ") et les agents (" + agents + "). Tout le monde dans le projet voit cette pièce et ses fils. "
+                "On t'a mentionné avec @" + bot["name"] + " : réponds dans le fil de ce message, pour tout le projet. "
+                "Les conversations privées des membres ne sont pas dans la pièce."
+            )
+            if project["memory"]:
+                brief.append("Mémoire commune du projet :\n" + "\n".join("- " + str(m) for m in project["memory"]))
+
+            history: list[dict] = []
+            earlier = [m for m in room["messages"] if m["id"] != root_id]
+            position = next(i for i, m in enumerate(room["messages"]) if m["id"] == root_id)
+            earlier = room["messages"][:position][-30:]
+            if earlier:
+                lines = []
+                for message in earlier:
+                    lines.append(who(message) + " : " + message.get("text", ""))
+                    for reply in message.get("thread") or []:
+                        lines.append("    ↳ " + who(reply) + " : " + reply.get("text", ""))
+                history.append({"role": "user", "text": "Messages précédents de la pièce commune :\n" + "\n".join(lines)})
+                history.append({"role": "assistant", "text": "Bien reçu."})
+            thread = root.get("thread") or []
+            ask_id = job.get("ask") or root_id
+            ask = root if ask_id == root_id else next((r for r in thread if r["id"] == ask_id), root)
+            before_ask = []
+            for reply in thread:
+                if reply["id"] == ask_id:
+                    break
+                before_ask.append(reply)
+            opening = who(root) + " : " + root.get("text", "")
+            if before_ask:
+                opening += "\n\nDans le fil :\n" + "\n".join(who(r) + " : " + r.get("text", "") for r in before_ask)
+            question = opening if ask is root else opening + "\n\nDans le fil, " + who(ask) + " : " + ask.get("text", "")
+            return "\n\n".join(brief), history, "Fil à répondre :\n" + question
+
+    def room_answer(self, project_id: str, root_id: str, job: dict, text: str, model: str = "", error: bool = False) -> None:
+        with self.lock:
+            data = self._read()
+            room = (data.get("rooms") or {}).get(project_id)
+            if not room:
+                return
+            root = next((m for m in room["messages"] if m["id"] == root_id), None)
+            if root is None:
+                return
+            bot = next((b for b in data["bots"] if b["id"] == job["bot_id"]), None)
+            reply = {
+                "id": self._next(data, "r"),
+                "kind": "agent",
+                "bot_id": job["bot_id"],
+                "bot_name": bot["name"] if bot else "Agent",
+                "text": text,
+                "at": int(time.time()),
+            }
+            if model:
+                reply["model"] = model
+            if error:
+                reply["error"] = True
+            root.setdefault("thread", []).append(reply)
+            root["waiting"] = [
+                w for w in root.get("waiting") or []
+                if not (w.get("bot_id") == job["bot_id"] and (w.get("ask") or root_id) == job.get("ask"))
+            ]
+            self._write(data)
+
+    def room_waiting(self, project_id: str, root_id: str) -> bool:
+        """True when a thread has an agent answer waiting that nobody is writing yet."""
+        with self.lock:
+            room = (self._read().get("rooms") or {}).get(project_id) or {}
+            root = next((m for m in room.get("messages") or [] if m["id"] == root_id), None)
+            return bool(root and any(not w.get("busy") for w in root.get("waiting") or []))
+
+    def room_release_stale(self) -> list[tuple[str, str]]:
+        """After a restart, answers left busy are free again. Returns the threads still waiting."""
+        waiting = []
+        with self.lock:
+            data = self._read()
+            changed = False
+            for project_id, room in (data.get("rooms") or {}).items():
+                for root in room.get("messages") or []:
+                    for job in root.get("waiting") or []:
+                        if job.get("busy"):
+                            job["busy"] = False
+                            changed = True
+                    if root.get("waiting"):
+                        waiting.append((project_id, root["id"]))
+            if changed:
+                self._write(data)
+        return waiting
+
     def view(self, actor: str = OWNER) -> dict:
         data = self._read()
         actor = self.identity(actor)

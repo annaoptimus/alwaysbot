@@ -112,6 +112,46 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     for waiting_chat in studio.release_stale():
         kick(waiting_chat)
 
+    room_lock = threading.Lock()
+    room_running: set[tuple[str, str]] = set()
+
+    def answer_room(project_id: str, root_id: str) -> None:
+        """Answer the mentions waiting in one thread of a project room, one after the other."""
+        key = (project_id, root_id)
+        with room_lock:
+            if key in room_running:
+                return
+            room_running.add(key)
+        try:
+            while True:
+                job = studio.room_claim(project_id, root_id)
+                if job is None:
+                    return
+                try:
+                    brief, history, question = studio.room_context(project_id, root_id, job)
+                    reply = bot.chat(question, brief, history)
+                    studio.room_answer(project_id, root_id, job, str(reply), getattr(reply, "model", ""))
+                except Exception as exc:  # the mention stays visible, with what went wrong
+                    studio.room_answer(
+                        project_id, root_id, job,
+                        "Pas de réponse : " + (str(exc) or exc.__class__.__name__), "", error=True,
+                    )
+        finally:
+            # Checked under the same lock as the start, so a mention posted meanwhile is not lost.
+            with room_lock:
+                room_running.discard(key)
+                again = studio.room_waiting(project_id, root_id)
+            if again:
+                threading.Thread(target=answer_room, args=(project_id, root_id), daemon=True).start()
+
+    def kick_room(project_id: str, roots: list[str]) -> None:
+        for root_id in roots:
+            threading.Thread(target=answer_room, args=(project_id, root_id), daemon=True).start()
+
+    kick_room_waiting = studio.room_release_stale()
+    for project_id, root_id in kick_room_waiting:
+        kick_room(project_id, [root_id])
+
     def _project_exists(project_id: str, actor: str = "") -> bool:
         return any(item["id"] == project_id for item in studio.view(actor)["projects"])
 
@@ -150,10 +190,11 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         def _me(self) -> str:
             return studio.identity(gate.email_for(self._token()) or "")
 
-        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files")
+        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms")
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
+            "/v1/rooms",
         )
 
         def _guest_blocked(self, path: str, allowed: tuple) -> bool:
@@ -278,6 +319,15 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/studio":
                 self._send(200, studio.view(self._me()))
+                return
+            if path == "/v1/rooms":
+                project_id = (parse_qs(query).get("project") or [""])[0]
+                try:
+                    self._send(200, {"room": studio.room_view(project_id, self._me())})
+                except PermissionError as exc:
+                    self._send(403, {"error": str(exc)})
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)})
                 return
             if path == "/v1/search":
                 query = (parse_qs(query).get("q") or [""])[0]
@@ -456,6 +506,23 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": str(exc)})
                         return
                     self._send(200, {"memory": memory, "studio": studio.view(me)})
+                    return
+                if path == "/v1/rooms":
+                    try:
+                        room, pending = studio.room_post(
+                            str(body.get("project") or ""), me, str(body.get("text") or ""), str(body.get("parent") or "")
+                        )
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    kick_room(str(body.get("project") or ""), pending)
+                    self._send(200, {"room": room})
                     return
                 if path == "/v1/items/move":
                     if str(body.get("kind") or "") == "project" and not studio.is_owner(str(body.get("id") or ""), me):

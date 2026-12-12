@@ -40,7 +40,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Afficher le modèle utilisé, MiniMax puis DeepSeek.
 - [x] Agenda, Drive, puis Slack, sur le même modèle que Gmail.
 - [x] Inviter quelqu'un sur un projet : conversation privée, mémoire du projet commune.
-- [ ] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
+- [x] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
 - [ ] Notification quand une réponse arrive et que la page n'est pas ouverte.
 - [ ] Avertissement quand un bot dépense trop.
 - [ ] Pause d'urgence du bot.
