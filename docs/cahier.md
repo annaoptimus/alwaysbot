@@ -46,6 +46,8 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Pause d'urgence du bot.
 - [x] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
 - [x] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
+- [ ] Dans la pièce commune, la réponse d'un agent qui mentionne un autre agent le fait répondre à son tour, dans le même fil.
+- [ ] L'invitation d'une personne ouvre vraiment son accès, pas seulement un nom noté sur le projet.
 
 ## Plus tard
 
