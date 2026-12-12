@@ -235,6 +235,8 @@
   .room-actions { margin-top: 3px; display: flex; gap: 10px; align-items: center; }
   .room-actions button { border: 0; background: transparent; color: #8d8d8d; font-size: 12.5px; padding: 2px 0; }
   .room-actions button:hover { color: #eee; }
+  .room-note { color: #b8a36a; font-size: 13px; padding: 4px 0 4px 42px; line-height: 1.4; }
+  .room-who .kind.handoff { color: #9ec5ff; }
   .room-wait { color: #9a9a9a; font-size: 13px; display: flex; align-items: center; gap: 8px; }
   .room-wait .dots { display: inline-flex; gap: 3px; }
   .room-wait .dots i { width: 5px; height: 5px; border-radius: 50%; background: #9a9a9a; animation: blink 1.2s infinite ease-in-out; }
@@ -1874,8 +1876,10 @@ function roomAvatar(item) {
   return '<span class="room-av" style="background:' + (item.mine ? "#3d3d6b" : "#2f4a3c") + '">' + escapeHtml(letter(item.name === "Toi" ? "T" : item.name)) + "</span>";
 }
 function roomEntryHtml(item, agents) {
+  if (item.kind === "note") return '<div class="room-note" role="status">' + escapeHtml(item.text) + "</div>";
   return '<div class="room-line">' + roomAvatar(item) + '<div class="room-body"><div class="room-who"><b>' + escapeHtml(item.name) + "</b>" +
     (item.kind === "agent" ? '<span class="kind">agent</span>' : "") +
+    (item.kind === "agent" && item.handoff_from ? '<span class="kind handoff" title="Appelé par ' + escapeHtml(item.handoff_from) + ' dans sa réponse">↪ appelé par ' + escapeHtml(item.handoff_from) + "</span>" : "") +
     '<span class="when">' + escapeHtml(roomTime(item.at)) + "</span></div>" +
     '<div class="room-text' + (item.error ? " err" : "") + '">' + mentionHtml(item.text, agents) + "</div>" +
     (item.kind === "agent" && item.model && !item.error ? '<div class="room-model" title="Modèle qui a répondu : ' + escapeHtml(item.model) + '">' + escapeHtml(item.model) + "</div>" : "") +
@@ -1912,7 +1916,7 @@ function paintRoom(data) {
   const humans = (data.members || []).length;
   document.getElementById("title").textContent = "# Pièce commune · " + (project.name || "Projet");
   const intro = '<div class="room-intro">Pièce commune du projet ' + escapeHtml(project.name || "") + " : " + humans + (humans > 1 ? " membres" : " membre") +
-    " et les agents. Mentionne un agent avec @, il répond dans le fil. Tout le monde dans le projet voit la pièce.</div>";
+    " et les agents. Mentionne un agent avec @, il répond dans le fil. Si sa réponse mentionne un autre agent, celui-ci répond à son tour dans le même fil. Tout le monde dans le projet voit la pièce.</div>";
   log.innerHTML = '<div class="room">' + intro +
     (data.messages.length ? data.messages.map((message) => roomMessageHtml(message, agents)).join("") : '<div class="room-intro">Aucun message pour l’instant. Écris le premier.</div>') +
     "</div>";

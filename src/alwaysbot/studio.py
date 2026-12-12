@@ -13,6 +13,9 @@ from pathlib import Path
 COLORS = ["#7c5cff", "#3dd68c", "#5aa7ff", "#f5c542", "#ff8a3d", "#f25c8a", "#e85d4c", "#d0d0d0"]
 ICONS = ["🦷", "💼", "🏠", "✈️", "📈", "⌨️", "🤖", "📦", "🔧", "📚"]
 
+# How many times in a row an agent's reply may call another agent in the same thread.
+ROOM_HANDOFF_LIMIT = 6
+
 SEED = [
     ("Manager Chismile", "Cabinet", "#7c5cff"),
     ("Perso", "Personnel", "#3dd68c"),
@@ -993,8 +996,18 @@ class Studio:
                         item["model"] = reply["model"]
                     if reply.get("error"):
                         item["error"] = True
+                elif reply.get("kind") == "note":
+                    item = {
+                        "id": reply["id"],
+                        "kind": "note",
+                        "name": "",
+                        "text": reply.get("text", ""),
+                        "at": reply.get("at", 0),
+                    }
                 else:
                     item = human(reply)
+                if reply.get("kind") == "agent" and reply.get("handoff_from"):
+                    item["handoff_from"] = (bots.get(reply["handoff_from"]) or {}).get("name") or ""
                 thread.append(item)
             out["thread"] = thread
             out["waiting"] = [
@@ -1125,7 +1138,11 @@ class Studio:
                     continue
                 job["busy"] = True
                 self._write(data)
-                return {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id}
+                claimed = {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id}
+                if job.get("from"):
+                    claimed["from"] = job["from"]
+                    claimed["depth"] = int(job.get("depth") or 1)
+                return claimed
             if "waiting" in root:
                 root["waiting"] = waiting
             return None
@@ -1165,6 +1182,8 @@ class Studio:
                 "Projet « " + project["name"] + " » : tu es dans la pièce commune du projet, avec ses membres (" + humans
                 + ") et les agents (" + agents + "). Tout le monde dans le projet voit cette pièce et ses fils. "
                 "On t'a mentionné avec @" + bot["name"] + " : réponds dans le fil de ce message, pour tout le projet. "
+                "Si tu as besoin d'un autre agent, mentionne-le avec @ et son nom exact (" + agents + ") : "
+                "il répondra à son tour dans le même fil. Ne te mentionne pas toi-même. "
                 "Les conversations privées des membres ne sont pas dans la pièce."
             )
             if project["memory"]:
@@ -1219,7 +1238,36 @@ class Studio:
             if error:
                 reply["error"] = True
             root.setdefault("thread", []).append(reply)
+            if job.get("from"):
+                reply["handoff_from"] = job["from"]
             if not error:
+                # Agent-to-agent handoff: another agent mentioned in this reply answers in the same thread.
+                depth = int(job.get("depth") or 0)
+                bots = self.room_agents(data)
+                names = {b["id"]: b["name"] for b in bots}
+                called = [b for b in self.find_mentions(text, bots) if b != job["bot_id"]]
+                if called:
+                    reply["mentions"] = called
+                if called and depth >= ROOM_HANDOFF_LIMIT:
+                    who = ", ".join(names.get(b, "Agent") for b in called)
+                    root["thread"].append({
+                        "id": self._next(data, "r"),
+                        "kind": "note",
+                        "text": "Relais entre agents arrêté après " + str(ROOM_HANDOFF_LIMIT)
+                        + " passages : " + who + " n'a pas été appelé. Mentionne-le toi-même pour continuer.",
+                        "at": int(time.time()),
+                    })
+                elif called:
+                    waiting = root.setdefault("waiting", [])
+                    for bot_id in called:
+                        if any(w.get("bot_id") == bot_id and w.get("ask") == reply["id"] for w in waiting):
+                            continue
+                        waiting.append({
+                            "bot_id": bot_id,
+                            "ask": reply["id"],
+                            "from": job["bot_id"],
+                            "depth": depth + 1,
+                        })
                 bot_name = bot["name"] if bot else "Agent"
                 project = next((p for p in data["projects"] if p["id"] == project_id), None)
                 self._notice(data, {
