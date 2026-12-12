@@ -30,7 +30,30 @@
   .avatar { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 12px; flex: none; }
   .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff8a3d; flex: none; }
-  .pin { border: 0; background: transparent; color: #aaa; padding: 0 4px; }
+  .pin { border: 0; background: transparent; color: #aaa; padding: 0 4px; display: inline-flex; align-items: center; }
+  .pin svg, .pin-mark svg { width: 14px; height: 14px; display: block; }
+  .pin.on { color: #e8e8e8; }
+  .pin:not(.on) { opacity: .45; }
+  .pin-mark { display: inline-flex; color: #bdbdbd; vertical-align: -2px; margin-right: 4px; }
+  .star-mark { color: #f5c542; margin-right: 4px; font-size: 13px; }
+  .marker { flex: none; font-size: 11.5px; line-height: 1; border-radius: 999px; padding: 3px 7px; border: 1px solid #333; color: #cfcfcf; white-space: nowrap; }
+  .marker.m-cours { color: #9ec5ff; border-color: #2f4a6b; }
+  .marker.m-attente { color: #d0c4ff; border-color: #4a4270; }
+  .marker.m-bloque { color: #ff9d90; border-color: #6a2e28; }
+  .marker.m-relire { color: #f5d99a; border-color: #6b5520; }
+  .marker.m-termine { color: #9be3bd; border-color: #245c3f; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 6px; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filters button { flex: none; border: 1px solid #2c2c2c; background: #141414; color: #cfcfcf; border-radius: 999px; padding: 5px 11px; font-size: 13px; white-space: nowrap; }
+  .filters button.on { background: #f3f3f3; border-color: #f3f3f3; color: #000; }
+  #marker-pick .box { width: min(360px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 8px; }
+  #marker-pick h2 { margin: 0 0 4px; font-size: 17px; }
+  #marker-pick button { display: flex; align-items: center; gap: 10px; text-align: left; background: #1a1a1a; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; color: inherit; font-size: 15px; }
+  #marker-pick button.on { border-color: #777; }
+  #marker-pick .dotm { width: 10px; height: 10px; border-radius: 50%; background: #555; flex: none; }
+  #marker-pick .m-cours .dotm { background: #9ec5ff; } #marker-pick .m-attente .dotm { background: #d0c4ff; }
+  #marker-pick .m-bloque .dotm { background: #ff9d90; } #marker-pick .m-relire .dotm { background: #f5d99a; }
+  #marker-pick .m-termine .dotm { background: #9be3bd; }
   .findwrap { position: relative; margin: 4px 12px 8px; }
   .findwrap #find { margin: 0; width: 100%; padding-right: 36px; }
   #find-clear { display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: #aaa; font-size: 18px; }
@@ -329,6 +352,7 @@
       <input id="find" placeholder="Chercher un nom ou un texte" autocomplete="off" aria-label="Chercher">
       <button id="find-clear" type="button" aria-label="Effacer la recherche">×</button>
     </div>
+    <div class="filters" id="filters" role="group" aria-label="Filtrer la liste"></div>
     <div class="scroll" id="side"></div>
     <div class="side-bottom"><span class="avatar" style="background:#3a3a3a">a</span><span id="who"></span><button id="notif-btn" type="button" aria-describedby="notif-note">Notifications</button><p id="notif-note" role="status"></p></div>
   </aside>
@@ -996,15 +1020,72 @@ function highlight(text, query) {
   }
   return out;
 }
+const PIN_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M9.8 1.6 14.4 6.2l-1.1 1.1-.6-.2-2.3 2.3.3 2.3-1 1-2.6-2.6-3.6 3.6-.6-.6 3.6-3.6-2.6-2.6 1-1 2.3.3 2.3-2.3-.2-.6z"/></svg>';
+const MARKERS = ["en cours", "en attente", "bloqué", "à relire", "terminé"];
+const MARKER_CLASS = {"en cours": "m-cours", "en attente": "m-attente", "bloqué": "m-bloque", "à relire": "m-relire", "terminé": "m-termine"};
+let listFilter = "";
+function markerHtml(project) {
+  const m = project && project.marker;
+  if (!m || !MARKER_CLASS[m]) return "";
+  return '<span class="marker ' + MARKER_CLASS[m] + '" title="Marqueur : ' + escapeHtml(m) + '">' + escapeHtml(m) + '</span>';
+}
+function starHtml(item) { return item && item.starred ? '<span class="star-mark" title="Étoile">★</span>' : ""; }
+function pinHtml(item) { return item && item.pinned ? '<span class="pin-mark" title="Épinglée">' + PIN_ICON + '</span>' : ""; }
+function paintFilters(searching) {
+  const box = document.getElementById("filters");
+  if (searching) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const starred = studio.chats.some((c) => c.starred && !isHiddenBot(c.bot_id)) || studio.projects.some((p) => p.starred);
+  const used = MARKERS.filter((m) => studio.projects.some((p) => p.marker === m));
+  if (listFilter === "star" && !starred) listFilter = "";
+  if (listFilter && listFilter !== "star" && !used.includes(listFilter)) listFilter = "";
+  if (!starred && !used.length) { box.innerHTML = ""; box.style.display = "none"; return; }
+  const chip = (value, label) => '<button type="button" data-filter="' + escapeHtml(value) + '" class="' + (listFilter === value ? "on" : "") + '" aria-pressed="' + (listFilter === value ? "true" : "false") + '">' + label + '</button>';
+  box.innerHTML = chip("", "Tout") + (starred ? chip("star", "★ Étoiles") : "") + used.map((m) => chip(m, escapeHtml(m[0].toUpperCase() + m.slice(1)))).join("");
+  box.querySelectorAll("[data-filter]").forEach((b) => { b.onclick = () => { listFilter = b.dataset.filter; paintSide(); }; });
+}
+function openMarkerPick(project) {
+  let back = document.getElementById("marker-pick");
+  if (!back) {
+    back = document.createElement("div");
+    back.id = "marker-pick";
+    back.style.cssText = "display:none;position:fixed;inset:0;z-index:7;background:rgba(0,0,0,.6);align-items:center;justify-content:center;padding:16px";
+    document.body.appendChild(back);
+    back.addEventListener("click", (e) => { if (e.target === back) back.style.display = "none"; });
+  }
+  const current = project.marker || "";
+  const option = (value, label, cls) => '<button type="button" data-marker="' + escapeHtml(value) + '" class="' + cls + (current === value ? " on" : "") + '"><span class="dotm"></span><span class="grow">' + label + '</span>' + (current === value ? '<span class="muted">actuel</span>' : "") + '</button>';
+  back.innerHTML = '<div class="box" role="dialog" aria-label="Marqueur du projet"><h2>Marqueur de « ' + escapeHtml(project.name) + ' »</h2>' +
+    MARKERS.map((m) => option(m, escapeHtml(m[0].toUpperCase() + m.slice(1)), MARKER_CLASS[m])).join("") +
+    option("", "Aucun marqueur", "") +
+    '<button type="button" data-marker-close style="justify-content:center;background:transparent;color:#aaa">Fermer</button></div>';
+  back.style.display = "flex";
+  back.querySelector("[data-marker-close]").onclick = () => { back.style.display = "none"; };
+  back.querySelectorAll("[data-marker]").forEach((b) => { b.onclick = async () => {
+    back.style.display = "none";
+    const data = await api("/v1/projects/marker", {id: project.id, marker: b.dataset.marker});
+    if (data && data.error) { toast(data.error); return; }
+    await load();
+  }; });
+}
+async function toggleStar(kind, item) {
+  const data = await api("/v1/items/star", {kind, id: item.id, starred: !item.starred});
+  if (data && data.error) { toast(data.error); return; }
+  await load();
+}
 function paintSide() {
   const raw = document.getElementById("find").value.trim();
   const q = raw.toLowerCase();
   document.getElementById("find-clear").className = raw ? "on" : "";
-  if (raw && found && foundFor === raw) { paintResults(raw); return; }
-  const bots = visibleBots().filter((bot) => bot.name.toLowerCase().includes(q));
-  const hiddenBots = studio.bots.filter((bot) => bot.hidden);
-  const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q));
-  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (!isBlank(chat) || (current && current.id === chat.id)) && (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
+  if (raw && found && foundFor === raw) { paintFilters(true); paintResults(raw); return; }
+  paintFilters(false);
+  const onlyStar = listFilter === "star";
+  const byMarker = listFilter && !onlyStar ? listFilter : "";
+  const bots = onlyStar || byMarker ? [] : visibleBots().filter((bot) => bot.name.toLowerCase().includes(q));
+  const hiddenBots = onlyStar || byMarker ? [] : studio.bots.filter((bot) => bot.hidden);
+  const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q) && (!onlyStar || project.starred) && (!byMarker || project.marker === byMarker));
+  const markerProjects = new Set(studio.projects.filter((p) => p.marker === byMarker).map((p) => p.id));
+  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (!isBlank(chat) || (current && current.id === chat.id)) && (chat.title || "").toLowerCase().includes(q) && (!onlyStar || chat.starred) && (!byMarker || markerProjects.has(chat.project_id))).slice(0, listFilter ? 200 : 12);
   const botRow = (bot) => {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !chat.muted && !isBlank(chat));
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
@@ -1013,7 +1094,7 @@ function paintSide() {
       (bot.paused ? PAUSE_MARK : '') +
       (unread ? '<span class="dot"></span>' : '') +
       spendMark(bot) +
-      '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
+      '<button class="pin' + (bot.pinned ? " on" : "") + '" data-pin="' + bot.id + '" type="button" title="' + (bot.pinned ? "Retirer l'épingle" : "Épingler") + '" aria-label="' + (bot.pinned ? "Retirer l'épingle de " : "Épingler ") + escapeHtml(bot.name) + '" aria-pressed="' + (bot.pinned ? "true" : "false") + '">' + PIN_ICON + '</button></div>';
   };
   document.getElementById("side").innerHTML =
     '<button class="new" id="new-chat" type="button">+ Nouvelle discussion</button>' +
@@ -1025,12 +1106,13 @@ function paintSide() {
     (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span>' + (bot.paused ? PAUSE_MARK : '') + '<button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
-    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>' +
+    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + pinHtml(project) + starHtml(project) + escapeHtml(project.name) + '</span>' + markerHtml(project) + '</button>' +
       '<button class="row room-link' + (view.kind === "room" && view.id === project.id ? " here-room" : "") + '" data-room="' + project.id + '" type="button" title="Pièce commune : humains et agents du projet"><span class="hash">#</span><span class="grow">Pièce commune</span>' + ((studio.room_unread || {})[project.id] ? '<span class="dot" title="Réponse d’agent non lue"></span>' : '') + '</button>').join("") +
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
+    (listFilter && !projects.length && !chats.length ? '<div class="none">Rien avec ce filtre.</div>' : '') +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot && bot.paused ? " " + PAUSE_MARK : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot && bot.paused ? " " + PAUSE_MARK : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -1131,6 +1213,8 @@ function bindSide() {
           {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
           {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }}
         ] : []),
+        {label: project.starred ? "Retirer l'étoile" : "Ajouter une étoile", run: () => toggleStar("project", project)},
+        {label: project.marker ? "Marqueur : " + project.marker : "Marqueur…", run: () => openMarkerPick(project)},
         {label: "Fichiers", run: () => showLibrary(project.id)}
       ]);
     });
@@ -1141,6 +1225,8 @@ function bindSide() {
       if (!chat) return;
       showPop(event, [
         {label: "Renommer", run: () => openRename("chat", chat.id)},
+        {label: chat.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "chat", id: chat.id, pinned: !chat.pinned}); await load(); }},
+        {label: chat.starred ? "Retirer l'étoile" : "Ajouter une étoile", run: async () => { await toggleStar("chat", chat); }},
         {label: chat.unread ? "Marquer comme lu" : "Marquer comme non lu", run: async () => {
           if (chat.unread) await api("/v1/chats/read", {id: chat.id});
           else await api("/v1/chats/unread", {id: chat.id});
@@ -1288,7 +1374,7 @@ async function showLibrary(focusProject) {
   const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id));
   const chatLines = chats.map((chat) => {
     const bot = botBy(chat.bot_id);
-    return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Sans titre") + '</span></button>';
+    return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Sans titre") + '</span></button>';
   }).join("") || '<p class="muted" style="padding:0 10px">Aucune discussion pour l’instant.</p>';
   const totalFiles = (library.projects || []).reduce((sum, project) => sum + project.files.length, 0);
   const projectBlocks = (library.projects || []).map((project) => {
@@ -1325,7 +1411,9 @@ async function showLibrary(focusProject) {
           else await api("/v1/chats/unread", {id: chat.id});
           await load();
           showLibrary();
-        }}
+        }},
+        {label: chat.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "chat", id: chat.id, pinned: !chat.pinned}); await load(); showLibrary(); }},
+        {label: chat.starred ? "Retirer l'étoile" : "Ajouter une étoile", run: async () => { await toggleStar("chat", chat); showLibrary(); }},
       ]);
     });
   });
@@ -1546,7 +1634,7 @@ function chatRowHtml(chat) {
   const meta = [project ? project.name : "", chatTime(chat)].filter(Boolean).join(" · ");
   const here = current && current.id === chat.id;
   return '<button class="row chat-pick' + (here ? " here" : "") + '" data-chat="' + chat.id + '" type="button">' +
-    '<span class="grow">' + (chat.pinned ? "★ " : "") + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") +
+    '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") +
     (meta ? '<br><span class="muted chat-bot">' + escapeHtml(meta) + '</span>' : '') + '</span>' +
     (isPausedBot(chat.bot_id) ? PAUSE_MARK : '') +
     (here ? '<span class="muted">ouverte</span>' : '') + '</button>';
@@ -1565,7 +1653,9 @@ function bindChatRows() {
           await load();
           if (view.kind === "bot") showBotChats(view.id);
           else if (view.kind === "project") openProject(view.id);
-        }}
+        }},
+        {label: chat.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "chat", id: chat.id, pinned: !chat.pinned}); await load(); if (view.kind === "bot") showBotChats(view.id); else if (view.kind === "project") openProject(view.id); }},
+        {label: chat.starred ? "Retirer l'étoile" : "Ajouter une étoile", run: async () => { await toggleStar("chat", chat); if (view.kind === "bot") showBotChats(view.id); else if (view.kind === "project") openProject(view.id); }},
       ]);
     });
   });
@@ -1609,8 +1699,8 @@ async function openProject(id) {
   document.getElementById("title").textContent = project ? project.name : "Projet";
   setHeadActions("");
   const chats = studio.chats.filter((chat) => chat.project_id === id && !isBlank(chat));
-  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button> <button class="ghost" id="room-in-project" type="button"># Pièce commune</button> <button class="ghost" id="share-in-project" type="button">Membres (' + (project && project.members ? project.members.length : 1) + ')</button></div></div>' +
-    chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
+  log.innerHTML = '<div class="empty"><div><h1>' + (project ? starHtml(project) + escapeHtml(project.name) : "Projet") + (project && project.marker ? ' ' + markerHtml(project) : '') + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button> <button class="ghost" id="room-in-project" type="button"># Pièce commune</button> <button class="ghost" id="share-in-project" type="button">Membres (' + (project && project.members ? project.members.length : 1) + ')</button></div></div>' +
+    chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + pinHtml(chat) + starHtml(chat) + escapeHtml(chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {
     const bot = visibleBots()[0] || studio.bots[0];
     const data = await api("/v1/chats", {bot_id: bot.id, project_id: id});
@@ -1625,7 +1715,11 @@ async function openProject(id) {
     bindMenu(row, (event) => {
       const chat = studio.chats.find((item) => item.id === row.dataset.chat);
       if (!chat) return;
-      showPop(event, [{label: "Renommer", run: () => openRename("chat", chat.id)}]);
+      showPop(event, [
+        {label: "Renommer", run: () => openRename("chat", chat.id)},
+        {label: chat.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "chat", id: chat.id, pinned: !chat.pinned}); await load(); }},
+        {label: chat.starred ? "Retirer l'étoile" : "Ajouter une étoile", run: async () => { await toggleStar("chat", chat); }},
+      ]);
     });
   });
 }

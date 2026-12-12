@@ -50,7 +50,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 - [x] Dans la pièce commune, la réponse d'un agent qui mentionne un autre agent le fait répondre à son tour, dans le même fil.
 - [x] L'invitation d'une personne ouvre vraiment son accès, pas seulement un nom noté sur le projet.
-- [ ] Étoile, marqueurs de projet, et une activité remonte la discussion sans passer devant les épinglées.
+- [x] Étoile, marqueurs de projet, et une activité remonte la discussion sans passer devant les épinglées.
 - [ ] Brouillon avant envoi, ou envoi direct, au choix.
 - [ ] Hors ligne : demander avant d'envoyer, répondre seulement ici, ou répondre ici puis améliorer au retour en disant ce qui a changé.
 - [ ] Rôles Owner, Manager, Collaborator. Le manager invite. Personne ne rejette l'owner.

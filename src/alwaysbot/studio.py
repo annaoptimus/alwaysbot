@@ -122,12 +122,15 @@ class Studio:
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
             project.setdefault("order", index)
+            project.setdefault("marker", "")
+            project.setdefault("stars", {})
             project.setdefault("memory", [])
             if not project.get("members"):
                 project["members"] = [{"id": OWNER, "name": "Propriétaire", "role": "owner", "status": "actif"}]
         for chat in data["chats"]:
             chat.setdefault("unread", False)
             chat.setdefault("pinned", False)
+            chat.setdefault("starred", False)
             chat.setdefault("member", OWNER)
             chat.setdefault("muted", False)
         return data
@@ -198,6 +201,8 @@ class Studio:
             for item in items:
                 if item["id"] == item_id:
                     item["title" if kind == "chat" else "name"] = clean
+                    if kind == "chat":
+                        item["updated_at"] = int(time.time())
                     self._write(data)
                     return item
             raise LookupError("Cet élément n'existe plus.")
@@ -412,7 +417,46 @@ class Studio:
             for item in data["bots"] if kind == "bot" else data["projects"] if kind == "project" else data["chats"]:
                 if item["id"] == item_id:
                     item["pinned"] = pinned
+                    if kind == "chat":
+                        # Pinned discussions keep the order in which they were pinned.
+                        item["pinned_at"] = time.time() if pinned else 0
             self._write(data)
+
+    def star(self, kind: str, item_id: str, starred: bool, actor: str = OWNER) -> None:
+        """Star is a favourite used to filter. It never changes the order of the list."""
+        actor = self.identity(actor)
+        with self.lock:
+            data = self._read()
+            if kind == "chat":
+                for chat in data["chats"]:
+                    if chat["id"] == item_id:
+                        chat["starred"] = bool(starred)
+            elif kind == "project":
+                for project in data["projects"]:
+                    if project["id"] == item_id:
+                        stars = dict(project.get("stars") or {})
+                        if starred:
+                            stars[actor] = True
+                        else:
+                            stars.pop(actor, None)
+                        project["stars"] = stars
+            else:
+                raise ValueError("On met une étoile sur une discussion ou un projet.")
+            self._write(data)
+
+    MARKERS = ("en cours", "en attente", "bloqué", "à relire", "terminé")
+
+    def set_marker(self, project_id: str, marker: str) -> str:
+        """Follow-up marker of a project: one of MARKERS, or empty to clear it."""
+        marker = " ".join(str(marker or "").split()).lower()
+        if marker and marker not in self.MARKERS:
+            raise ValueError("Marqueur inconnu.")
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            project["marker"] = marker
+            self._write(data)
+            return marker
 
     def pin_bot(self, bot_id: str, pinned: bool) -> None:
         with self.lock:
@@ -1436,13 +1480,20 @@ class Studio:
         bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
         bots = [dict(bot, spending=self._spend_info(bot)) for bot in bots]
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
-        chats = sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True)
+        # Pinned discussions first, in the order they were pinned; then the rest, newest activity first.
+        # A star never moves a discussion.
+        chats = sorted(
+            data["chats"],
+            key=lambda chat: (0, float(chat.get("pinned_at") or 0)) if chat.get("pinned") else (1, -float(chat.get("updated_at") or 0)),
+        )
         light = [
             {key: chat[key] for key in ("id", "bot_id", "project_id", "title", "updated_at", "unread")}
             | {
                 "queue": chat.get("queue") or "",
                 "pending": len(self._split_pending(chat)[1]),
                 "muted": bool(chat.get("muted")),
+                "pinned": bool(chat.get("pinned")),
+                "starred": bool(chat.get("starred")),
             }
             for chat in chats
         ]
@@ -1489,6 +1540,9 @@ class Studio:
         shown_projects = []
         for p in projects:
             shown = dict(p, mine=self._member(p, actor)["role"])
+            shown["starred"] = bool((p.get("stars") or {}).get(actor))
+            shown.pop("stars", None)
+            shown["marker"] = p.get("marker") or ""
             # The invitation link is for the project owner only.
             members = []
             for m in p.get("members") or []:

@@ -272,6 +272,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms")
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
+            "/v1/items/star", "/v1/projects/marker",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
             "/v1/rooms", "/v1/rooms/read",
         )
@@ -797,6 +798,35 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(403, {"error": "Tu ne peux pas épingler cet élément."})
                         return
                     studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
+                    self._send(200, studio.view(me))
+                    return
+                if path == "/v1/items/star":
+                    kind = str(body.get("kind") or "")
+                    item_id = str(body.get("id") or "")
+                    if kind not in ("chat", "project"):
+                        self._send(400, {"error": "On met une étoile sur une discussion ou un projet."})
+                        return
+                    if (kind == "chat" and not studio.can_access_chat(item_id, me)) or (
+                        kind == "project" and not studio.is_member(item_id, me)
+                    ):
+                        self._send(403, {"error": "Tu ne peux pas mettre une étoile sur cet élément."})
+                        return
+                    studio.star(kind, item_id, bool(body.get("starred")), me)
+                    self._send(200, studio.view(me))
+                    return
+                if path == "/v1/projects/marker":
+                    project_id = str(body.get("id") or "")
+                    if not studio.is_member(project_id, me):
+                        self._send(403, {"error": "Tu ne fais pas partie de ce projet."})
+                        return
+                    try:
+                        studio.set_marker(project_id, str(body.get("marker") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
                     self._send(200, studio.view(me))
                     return
                 if path == "/v1/memory":
