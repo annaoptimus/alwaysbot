@@ -67,7 +67,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
 - [x] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
 - [x] Connecter un compte pour récupérer factures, commandes ou réservations.
-- [ ] Modèle de bot : on le copie avec ou sans ses données privées.
+- [x] Modèle de bot : on le copie avec ou sans ses données privées.
 - [ ] Maison : piloter des appareils, dans l'esprit de Home Assistant.
 - [ ] Voix : parler à un bot, et à plusieurs en même temps.
 - [ ] Caméra en direct : le bot voit, commente, peut servir d'interprète ou d'aide sur place.

@@ -1293,6 +1293,46 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     self._send(200, {"bot": hidden_bot})
                     return
+                if path == "/v1/bots/template":
+                    try:
+                        saved = studio.save_template(str(body.get("id") or ""), str(body.get("name") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"template": saved, "studio": studio.view(me)})
+                    return
+                if path == "/v1/bots/template/delete":
+                    try:
+                        studio.delete_template(str(body.get("id") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"studio": studio.view(me)})
+                    return
+                if path == "/v1/bots/from-template":
+                    try:
+                        created = studio.create_from_template(
+                            str(body.get("template") or ""),
+                            str(body.get("name") or ""),
+                            body.get("private"),
+                        )
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {
+                        "bot": created["bot"],
+                        "private": created["private"],
+                        "chats": created["chats"],
+                        "files": created["files"],
+                        "studio": studio.view(me),
+                    })
+                    return
                 if path == "/v1/projects/files":
                     project_id = str(body.get("project") or "")
                     if not _project_exists(project_id, self._me()):

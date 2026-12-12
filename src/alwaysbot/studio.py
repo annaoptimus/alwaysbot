@@ -113,6 +113,39 @@ except Exception:  # no time zone data on this machine
 DEFAULT_SPEND_LIMIT = 1_000_000
 SPEND_WARN_RATIO = 0.8
 MAX_SPEND_LIMIT = 1_000_000_000
+# A copied bot never receives these. They are secrets or the confidential coffre.
+_SKIP_DIR_NAMES = {"coffre", ".alwaysbot", "__pycache__"}
+_SKIP_FILE_NAMES = {"vault.json", "vault.json.tmp", "vault.key"}
+_COPY_FILE_LIMIT = 20 * 1024 * 1024
+
+
+def _skipped_part(name: str) -> bool:
+    """True for a vault file, a key, a hidden file, or the confidential coffre."""
+    low = str(name or "").lower()
+    if not low or low in {".", ".."}:
+        return True
+    if low.startswith("."):
+        return True
+    return low in _SKIP_DIR_NAMES or low in _SKIP_FILE_NAMES or low.endswith(".key") or low.startswith("vault.json")
+
+
+def _private_flag(value) -> bool:
+    """The copy includes private data only when the caller says so explicitly."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "oui", "avec", "yes", "vrai"}
+    if isinstance(value, (int, float)):
+        return value == 1
+    return False
+
+
+def _visible_name(text: str, fallback: str) -> str:
+    from alwaysbot.vault import MASK
+
+    if str(text or "").replace(MASK, "").strip():
+        return " ".join(str(text).split())
+    return fallback
 
 
 def member_key(raw: str) -> str:
@@ -165,6 +198,7 @@ class Studio:
             bot.setdefault("instructions", "")
             bot.setdefault("paused", False)
             bot.setdefault("skills", [])
+            bot.setdefault("model", "")
         for index, project in enumerate(data["projects"]):
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
@@ -181,6 +215,9 @@ class Studio:
             chat.setdefault("member", OWNER)
             chat.setdefault("muted", False)
         data.setdefault("send_modes", {})
+        data.setdefault("templates", [])
+        if not isinstance(data["templates"], list):
+            data["templates"] = []
         return data
 
     def _write(self, data: dict) -> None:
@@ -675,6 +712,391 @@ class Studio:
                     self._write(data)
                     return bot
             raise LookupError("Ce bot n'existe plus.")
+
+    # ---- Modèle de bot : configuration seule, copie avec ou sans données privées ----
+
+    def _secret_material(self):
+        """Vault values and coffre bytes, so a model or a copy can be scrubbed.
+
+        The coffre object is returned for its own redaction. A missing or damaged
+        store yields nothing: the copy still refuses vault files and the coffre folder.
+        """
+        from alwaysbot.coffre import Coffre
+        from alwaysbot.vault import Vault
+
+        home = self.path.parent
+        values: list[str] = []
+        blobs: list[bytes] = []
+        try:
+            values.extend(item for item in Vault.for_home(home).plaintext_values() if isinstance(item, str))
+        except (OSError, ValueError):
+            pass
+        box = None
+        try:
+            box = Coffre.for_home(home)
+            blobs.extend(bytes(item) for item in box.backup_bytes() if isinstance(item, (bytes, bytearray)) and len(item) >= 8)
+        except (OSError, ValueError):
+            box = None
+        return values, blobs, box
+
+    def _redact_text(self, text: str, values: list[str], box) -> str:
+        from alwaysbot.vault import mask_text
+
+        cleaned = mask_text("" if text is None else str(text), values)
+        if box is not None:
+            cleaned = box.redact(cleaned)
+        return cleaned
+
+    def _redact_obj(self, value, redact):
+        if isinstance(value, str):
+            return redact(value)
+        if isinstance(value, list):
+            return [self._redact_obj(item, redact) for item in value]
+        if isinstance(value, dict):
+            return {key: self._redact_obj(item, redact) for key, item in value.items()}
+        return value
+
+    @staticmethod
+    def _public_routing(routing, redact) -> dict | None:
+        """Model choice only: address and model name. Keys never leave the vault."""
+        if not isinstance(routing, dict):
+            return None
+
+        def one(target) -> dict | None:
+            if not isinstance(target, dict):
+                return None
+            clean = {}
+            for key in ("base_url", "model"):
+                value = str(target.get(key) or "").strip()
+                if value:
+                    clean[key] = redact(value)[:300]
+            return clean or None
+
+        out: dict = {}
+        default = one(routing.get("default"))
+        if default:
+            out["default"] = default
+        local = one(routing.get("local"))
+        if local:
+            out["local"] = local
+        fallback = []
+        for item in routing.get("fallback") or []:
+            clean = one(item)
+            if clean:
+                fallback.append(clean)
+        if fallback:
+            out["fallback"] = fallback
+        return out or None
+
+    @staticmethod
+    def _spend_limit_value(value):
+        if value is None or isinstance(value, bool) or not isinstance(value, int):
+            return None
+        if value < 0 or value > MAX_SPEND_LIMIT:
+            return None
+        return value
+
+    def _skills_of(self, value) -> list[str]:
+        try:
+            return skill_catalog.clean_ids(value)
+        except ValueError:
+            return []
+
+    def _config_of(self, source: dict, redact) -> dict:
+        """Instructions, settings, icon, skills and model choice. No private data."""
+        color = source.get("color") if source.get("color") in COLORS else COLORS[0]
+        icon = (redact(str(source.get("icon") or "")) or "🤖")[:4]
+        config = {
+            "role": redact(str(source.get("role") or ""))[:400],
+            "color": color,
+            "icon": icon,
+            "instructions": redact(str(source.get("instructions") or ""))[:8000],
+            "skills": self._skills_of(source.get("skills")),
+            "model": redact(" ".join(str(source.get("model") or "").split()))[:80],
+        }
+        limit = self._spend_limit_value(source.get("spend_limit"))
+        if limit is not None:
+            config["spend_limit"] = limit
+        routing = self._public_routing(source.get("routing"), redact)
+        if routing:
+            config["routing"] = routing
+        return config
+
+    def _template_public(self, data: dict, template: dict) -> dict:
+        bots = {bot["id"] for bot in data["bots"]}
+        shown = {
+            "id": template.get("id") or "",
+            "name": template.get("name") or "Modèle",
+            "source_id": template.get("source_id") or "",
+            "source_name": template.get("source_name") or "",
+            "role": template.get("role") or "",
+            "color": template.get("color") if template.get("color") in COLORS else COLORS[0],
+            "icon": template.get("icon") or "🤖",
+            "instructions": template.get("instructions") or "",
+            "skills": template.get("skills") if isinstance(template.get("skills"), list) else [],
+            "model": template.get("model") or "",
+            "created_at": int(template.get("created_at") or 0),
+            "has_source": (template.get("source_id") or "") in bots,
+        }
+        if template.get("spend_limit") is not None:
+            shown["spend_limit"] = template.get("spend_limit")
+        routing = self._public_routing(template.get("routing"), lambda text: text)
+        if routing:
+            shown["routing"] = routing
+        return shown
+
+    def templates_of(self, actor: str = OWNER) -> list[dict]:
+        if self.identity(actor) != OWNER:
+            return []
+        data = self._read()
+        return [self._template_public(data, item) for item in data.get("templates") or [] if isinstance(item, dict) and item.get("id")]
+
+    def save_template(self, bot_id: str, name: str = "") -> dict:
+        """Record a bot as a model: configuration only.
+
+        Memory, discussions, private files, vault secrets and coffre files are not part of it.
+        """
+        values, _blobs, box = self._secret_material()
+
+        def redact(text: str) -> str:
+            return self._redact_text(text, values, box)
+
+        with self.lock:
+            data = self._read()
+            bot = next((item for item in data["bots"] if item["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            label = " ".join(str(name or "").split()) or " ".join(str(bot.get("name") or "").split())
+            if not label:
+                raise ValueError("Le nom du modèle ne peut pas être vide.")
+            if len(label) > 80:
+                raise ValueError("Le nom est trop long : 80 caractères au plus.")
+            label = _visible_name(redact(label), "Modèle")
+            if len(label) > 80:
+                label = label[:80].rstrip()
+            template = {
+                "id": self._next(data, "t"),
+                "name": label,
+                "source_id": bot["id"],
+                "source_name": _visible_name(redact(str(bot.get("name") or "")), label)[:80],
+                "created_at": int(time.time()),
+            }
+            template.update(self._config_of(bot, redact))
+            data.setdefault("templates", []).append(template)
+            self._write(data)
+            return self._template_public(data, template)
+
+    def delete_template(self, template_id: str) -> None:
+        with self.lock:
+            data = self._read()
+            kept = [item for item in data.get("templates") or [] if not (isinstance(item, dict) and item.get("id") == template_id)]
+            if len(kept) == len(data.get("templates") or []):
+                raise LookupError("Ce modèle n'existe plus.")
+            data["templates"] = kept
+            self._write(data)
+
+    def _copy_message(self, message: dict, redact) -> dict | None:
+        if not isinstance(message, dict):
+            return None
+        role = message.get("role")
+        if role not in ("user", "assistant"):
+            return None
+        copied = {"role": role, "text": redact(str(message.get("text") or ""))}
+        model = str(message.get("model") or "").strip()
+        if model:
+            copied["model"] = redact(model)[:80]
+        before = message.get("before")
+        if isinstance(before, str) and before:
+            copied["before"] = redact(before)
+        if message.get("improve") in ("changed", "same"):
+            copied["improve"] = message["improve"]
+        if message.get("device"):
+            copied["device"] = True
+        steps = message.get("steps")
+        if isinstance(steps, list) and steps:
+            copied["steps"] = self._redact_obj(steps, redact)
+        return copied
+
+    def _copy_chats(self, data: dict, source_id: str, dest_id: str, redact) -> int:
+        """Discussions of the source bot, with new ids. Nothing stays pending, so nothing is sent again."""
+        projects = {project["id"] for project in data["projects"]}
+        copies = []
+        for chat in data["chats"]:
+            if chat.get("bot_id") != source_id:
+                continue
+            messages = []
+            for message in chat.get("messages") or []:
+                copied = self._copy_message(message, redact)
+                if copied is not None:
+                    messages.append(copied)
+            draft = redact(str(chat.get("draft") or ""))
+            title = redact(str(chat.get("title") or ""))[:200]
+            if not messages and not draft.strip() and not title.strip():
+                continue
+            project_id = chat.get("project_id") or ""
+            if project_id not in projects:
+                project_id = ""
+            copies.append({
+                "id": self._next(data, "c"),
+                "bot_id": dest_id,
+                "project_id": project_id,
+                "member": chat.get("member") or OWNER,
+                "title": title,
+                "updated_at": int(chat.get("updated_at") or time.time()),
+                "unread": False,
+                "pinned": False,
+                "starred": bool(chat.get("starred")),
+                "muted": bool(chat.get("muted")),
+                "messages": messages,
+                "draft": draft,
+            })
+        data["chats"].extend(copies)
+        return len(copies)
+
+    def _agent_dir(self, bot: dict) -> Path:
+        home = str(bot.get("home") or "")
+        if not home.startswith("agents/") or ".." in home.split("/"):
+            raise ValueError("Dossier d'agent invalide.")
+        root = (self.path.parent / home).resolve()
+        base = (self.path.parent / "agents").resolve()
+        if root != base and base not in root.parents:
+            raise ValueError("Dossier d'agent invalide.")
+        return root
+
+    def _scrub_bytes(self, raw: bytes, values: list[str], blobs: list[bytes], box) -> bytes | None:
+        """Mask vault secrets. Drop a file that still holds confidential coffre bytes."""
+        from alwaysbot.vault import MASK, MIN_MASK
+
+        for blob in blobs:
+            if blob and blob in raw:
+                return None
+        for secret in values:
+            if not isinstance(secret, str) or len(secret) < MIN_MASK:
+                continue
+            encoded = secret.encode("utf-8")
+            if encoded and encoded in raw:
+                raw = raw.replace(encoded, MASK.encode("utf-8"))
+        if box is None:
+            return raw
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is not None:
+            cleaned = box.redact(text)
+            if cleaned != text:
+                return cleaned.encode("utf-8")
+            return raw
+        for secret in box.sensitive_strings():
+            if not isinstance(secret, str) or len(secret) < MIN_MASK:
+                continue
+            encoded = secret.encode("utf-8")
+            if encoded and encoded in raw:
+                raw = raw.replace(encoded, MASK.encode("utf-8"))
+        return raw
+
+    def _copy_agent_files(self, source: dict, dest: dict, values, blobs, box) -> int:
+        """Private files of the bot. Vault files, keys and the coffre folder are never copied."""
+        try:
+            src_root = self._agent_dir(source)
+            dst_root = self._agent_dir(dest)
+        except ValueError:
+            return 0
+        if not src_root.is_dir() or src_root == dst_root:
+            return 0
+        copied = 0
+        for path in src_root.rglob("*"):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                path.resolve().relative_to(src_root)
+                rel = path.relative_to(src_root)
+            except (ValueError, OSError):
+                continue
+            if any(_skipped_part(part) for part in rel.parts):
+                continue
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            if len(raw) > _COPY_FILE_LIMIT:
+                continue
+            scrubbed = self._scrub_bytes(raw, values, blobs, box)
+            if scrubbed is None:
+                continue
+            target = dst_root / rel
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(scrubbed)
+            except OSError:
+                continue
+            copied += 1
+        return copied
+
+    def create_from_template(self, template_id: str, name: str = "", private=False) -> dict:
+        """Create a bot from a model.
+
+        With private data: memory, discussions and the bot's own files.
+        Without: configuration only. Vault secrets and coffre files are never included.
+        """
+        want_private = _private_flag(private)
+        values, blobs, box = self._secret_material()
+
+        def redact(text: str) -> str:
+            return self._redact_text(text, values, box)
+
+        with self.lock:
+            data = self._read()
+            stored = next(
+                (item for item in data.get("templates") or [] if isinstance(item, dict) and item.get("id") == template_id),
+                None,
+            )
+            if stored is None:
+                raise LookupError("Ce modèle n'existe plus.")
+            source = next((item for item in data["bots"] if item["id"] == stored.get("source_id")), None)
+            if want_private and source is None:
+                raise ValueError(
+                    "Ce modèle n'a plus son bot d'origine. Choisis « sans ses données privées » pour ne reprendre que la configuration."
+                )
+            config = self._config_of(stored, redact)
+            label = " ".join(str(name or "").split())
+            if not label:
+                label = (str(stored.get("name") or "Bot") + " copie").strip()
+            if len(label) > 80:
+                raise ValueError("Le nom est trop long : 80 caractères au plus.")
+            label = _visible_name(redact(label), "Bot")[:80]
+            bot_id = self._next(data, "b")
+            bot = {
+                "id": bot_id,
+                "name": label,
+                "role": config.get("role") or "",
+                "color": config.get("color") if config.get("color") in COLORS else COLORS[len(data["bots"]) % len(COLORS)],
+                "icon": (config.get("icon") or ICONS[len(data["bots"]) % len(ICONS)])[:4],
+                "pinned": False,
+                "order": len(data["bots"]),
+                "memory": [],
+                "home": "agents/" + bot_id,
+                "skills": config.get("skills") or [],
+                "instructions": config.get("instructions") or "",
+                "model": config.get("model") or "",
+                "hidden": False,
+                "paused": False,
+            }
+            if config.get("routing"):
+                bot["routing"] = config["routing"]
+            if config.get("spend_limit") is not None:
+                bot["spend_limit"] = config["spend_limit"]
+            chats = 0
+            if want_private and source is not None:
+                bot["memory"] = [redact(str(line)) for line in (source.get("memory") or []) if str(line).strip()]
+                chats = self._copy_chats(data, source["id"], bot_id, redact)
+            data["bots"].append(bot)
+            self._write(data)
+            self._ensure_home(bot)
+            files = 0
+            if want_private and source is not None:
+                files = self._copy_agent_files(source, bot, values, blobs, box)
+            return {"bot": dict(bot), "private": want_private, "chats": chats, "files": files}
 
     def bot_brief(self, chat_id: str) -> str:
         """What identifies the bot of a discussion: its name, its role, its instructions, its memory."""
@@ -2785,6 +3207,7 @@ class Studio:
         return {
             "bots": bots,
             "skill_catalog": skill_catalog.catalog(),
+            "templates": [self._template_public(data, item) for item in data.get("templates") or [] if isinstance(item, dict) and item.get("id")] if actor == OWNER else [],
             "projects": shown_projects,
             "me": actor,
             "chats": light,

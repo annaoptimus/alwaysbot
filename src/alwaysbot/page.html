@@ -261,6 +261,36 @@
   #rename input:focus { outline: none; border-color: #666; }
   #rename-error { margin: 0; color: #ff8a8a; font-size: 14px; }
   #rename-error:empty { display: none; }
+  #tpl { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 8; place-items: center; padding: 16px; }
+  #tpl.on { display: grid; }
+  #tpl form { width: min(480px, 100%); max-height: min(92dvh, 900px); overflow: auto; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #tpl h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+  #tpl .hint { margin: 0; color: #b4b4bc; font-size: 13.5px; line-height: 1.45; }
+  #tpl label.field { display: grid; gap: 6px; font-size: 13px; color: #c8c8c8; }
+  #tpl input[type="text"], #tpl select { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font-size: 16px; width: 100%; color: inherit; }
+  #tpl input:focus, #tpl select:focus { outline: none; border-color: #666; }
+  #tpl fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+  #tpl fieldset[hidden], #tpl-pick-wrap[hidden] { display: none; }
+  #tpl-pick-wrap { display: grid; gap: 6px; }
+  #tpl legend { padding: 0; font-size: 13px; color: #9a9a9a; }
+  #tpl .choice { display: flex; gap: 10px; align-items: flex-start; background: #101010; border: 1px solid #2a2a2a; border-radius: 12px; padding: 10px 12px; cursor: pointer; line-height: 1.35; transition: border-color .15s ease, background-color .15s ease; }
+  #tpl .choice span { display: grid; gap: 2px; min-width: 0; }
+  #tpl .choice strong { font-weight: 600; }
+  #tpl .choice .muted { font-size: 13px; line-height: 1.4; color: #9a9a9a; }
+  #tpl .choice input { width: 18px; height: 18px; margin-top: 2px; accent-color: #f4f4f5; flex: none; }
+  #tpl .choice:has(input:checked) { border-color: rgba(255,255,255,.45); background: #1c1c1c; }
+  #tpl .choice:has(input:disabled) { opacity: .55; cursor: default; }
+  #tpl-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #tpl-error:empty { display: none; }
+  #tpl-source-note:empty { display: none; }
+  #tpl #tpl-delete { margin-right: auto; background: transparent; color: #e7b3b3; }
+  #tpl #tpl-delete[hidden] { display: none; }
+  #tpl .actions { flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    #tpl { padding: 0; align-items: end; }
+    #tpl form { width: 100%; max-height: 100dvh; border-radius: 18px 18px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    #tpl .choice, #tpl .actions button { min-height: 44px; }
+  }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .actions button { border: 0; border-radius: 999px; padding: 9px 16px; background: #242424; }
   .actions button:hover { background: #303030; }
@@ -1057,7 +1087,7 @@
   #login form { display: grid; gap: 10px; }
   #login h1 { font-size: 34px; font-weight: 600; letter-spacing: -.04em; }
   #login .muted { font-size: 15.5px; line-height: 1.55; max-width: 38ch; color: var(--muted); }
-  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #erase-confirm form, #marker-pick .box, #web-box {
+  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #erase-confirm form, #marker-pick .box, #web-box, #tpl form {
     background: #16161a; border: 1px solid rgba(255,255,255,.1);
     box-shadow: 0 24px 80px rgba(0,0,0,.55);
   }
@@ -1331,6 +1361,38 @@
     </div>
     <div class="web-body" id="web-body"></div>
   </div>
+</div>
+<div id="tpl">
+  <form id="tpl-form">
+    <h1 id="tpl-title">Modèle de bot</h1>
+    <p class="hint" id="tpl-hint"></p>
+    <div id="tpl-pick-wrap">
+      <label class="field" for="tpl-pick">Modèle</label>
+      <select id="tpl-pick"></select>
+    </div>
+    <label class="field" id="tpl-name-label" for="tpl-name">Nom</label>
+    <input id="tpl-name" type="text" maxlength="80" autocomplete="off" placeholder="Nom">
+    <p class="hint" id="tpl-summary"></p>
+    <fieldset id="tpl-private">
+      <legend>Données privées</legend>
+      <label class="choice">
+        <input type="radio" name="tpl-private-choice" id="tpl-without" value="0" checked>
+        <span><strong>Sans ses données privées</strong><span class="muted">Seulement la configuration. Aucune mémoire, aucune discussion, aucun secret.</span></span>
+      </label>
+      <label class="choice" id="tpl-with-label">
+        <input type="radio" name="tpl-private-choice" id="tpl-with" value="1">
+        <span><strong>Avec ses données privées</strong><span class="muted">Mémoire, discussions et fichiers privés du bot. Les secrets du coffre et les fichiers confidentiels ne sont jamais copiés.</span></span>
+      </label>
+      <p class="hint" id="tpl-source-note"></p>
+    </fieldset>
+    <p class="hint" id="tpl-note"></p>
+    <p id="tpl-error"></p>
+    <div class="actions">
+      <button type="button" id="tpl-delete" hidden>Retirer le modèle</button>
+      <button type="button" id="tpl-cancel">Annuler</button>
+      <button class="primary" id="tpl-save" type="submit">Enregistrer</button>
+    </div>
+  </form>
 </div>
 <div id="modal">
   <form id="create">
@@ -2247,7 +2309,13 @@ function bindSide() {
     bindMenu(row, (event) => {
       const bot = botBy(row.dataset.hiddenBot);
       if (!bot) return;
-      showPop(event, [{label: "Remettre", run: () => setHidden(bot, false)}]);
+      showPop(event, [
+        {label: "Remettre", run: () => setHidden(bot, false)},
+        ...(isOwner() ? [
+          {label: "Enregistrer comme modèle", run: () => openTemplateSave(bot.id)},
+          {label: "Créer un bot depuis un modèle", run: () => openTemplateUse(bot.id)}
+        ] : [])
+      ]);
     });
   });
   bind("#new-project", "onclick", () => () => openCreate("project"));
@@ -2285,6 +2353,10 @@ function bindSide() {
         ...(bot.fault ? [{label: "Voir la panne", run: () => openFault(bot.id)}] : []),
         ...(bot.can_restart ? [{label: "Relancer", run: () => restartBot(bot)}] : []),
         ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
+        ...(isOwner() ? [
+          {label: "Enregistrer comme modèle", run: () => openTemplateSave(bot.id)},
+          {label: "Créer un bot depuis un modèle", run: () => openTemplateUse(bot.id)}
+        ] : []),
         {label: "Cacher", run: () => setHidden(bot, true)}
       ]);
     });
@@ -3841,6 +3913,97 @@ async function watch(chatId) {
     watching.delete(chatId);
   }
 }
+let tplMode = "save";
+let tplBotId = "";
+let tplNameTouched = false;
+function templateById(id) { return (studio.templates || []).find((item) => item.id === id); }
+function modelChoice(item) {
+  const named = ((item && item.model) || "").trim();
+  if (named) return named;
+  const route = item && item.routing && item.routing.default && item.routing.default.model;
+  if (route) return String(route);
+  return "le réglage de cet ordinateur (MiniMax, puis DeepSeek)";
+}
+function closeTemplate() {
+  document.getElementById("tpl").className = "";
+  document.getElementById("tpl-error").textContent = "";
+}
+function templateSummary(item) {
+  if (!item) return "";
+  const skills = (item.skills || []).length;
+  const skillText = skills ? skills + " skill" + (skills > 1 ? "s" : "") : "aucun skill";
+  return (item.icon || "·") + "  " + (item.role || "Sans rôle") + " · " + skillText + " · modèle : " + modelChoice(item) + ".";
+}
+function openTemplateSave(botId) {
+  const bot = botBy(botId);
+  if (!bot) return;
+  tplMode = "save";
+  tplBotId = botId;
+  tplNameTouched = false;
+  document.getElementById("tpl-title").textContent = "Enregistrer comme modèle";
+  document.getElementById("tpl-hint").textContent = "Le modèle garde les instructions, les réglages, l'icône, les skills et le choix de modèle. Il ne contient ni mémoire, ni discussion, ni fichier privé.";
+  document.getElementById("tpl-name-label").textContent = "Nom du modèle";
+  document.getElementById("tpl-name").value = bot.name || "";
+  document.getElementById("tpl-pick-wrap").hidden = true;
+  document.getElementById("tpl-private").hidden = true;
+  document.getElementById("tpl-delete").hidden = true;
+  document.getElementById("tpl-summary").textContent = templateSummary(bot);
+  document.getElementById("tpl-note").textContent = "Les secrets du Vault et les fichiers du coffre confidentiel ne passent ni dans le modèle, ni dans une copie.";
+  document.getElementById("tpl-save").textContent = "Enregistrer";
+  document.getElementById("tpl-error").textContent = "";
+  document.getElementById("tpl").className = "on";
+  document.getElementById("tpl-name").focus();
+}
+function paintTemplateUse() {
+  const select = document.getElementById("tpl-pick");
+  const templates = studio.templates || [];
+  const current = select.value;
+  select.innerHTML = templates.map((item) => '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + (item.source_name ? " · " + escapeHtml(item.source_name) : "") + "</option>").join("");
+  if (current && templateById(current)) select.value = current;
+  const chosen = templateById(select.value) || templates[0] || null;
+  const empty = !templates.length;
+  document.getElementById("tpl-pick-wrap").hidden = empty;
+  document.getElementById("tpl-private").hidden = empty;
+  document.getElementById("tpl-delete").hidden = empty;
+  document.getElementById("tpl-name-label").textContent = empty ? "Nom du modèle" : "Nom du nouveau bot";
+  document.getElementById("tpl-note").textContent = "Les secrets du Vault et les fichiers du coffre confidentiel ne sont jamais copiés.";
+  if (empty) {
+    const bot = botBy(tplBotId);
+    document.getElementById("tpl-hint").textContent = "Aucun modèle pour l'instant. Enregistre d'abord ce bot : instructions, réglages, icône, skills et choix de modèle.";
+    document.getElementById("tpl-summary").textContent = bot ? templateSummary(bot) : "";
+    document.getElementById("tpl-save").textContent = "Enregistrer ce bot";
+    if (!tplNameTouched && bot) document.getElementById("tpl-name").value = bot.name || "";
+    return;
+  }
+  document.getElementById("tpl-hint").textContent = "Le nouveau bot reprend la configuration du modèle. Choisis s'il reçoit aussi les données privées du bot d'origine.";
+  document.getElementById("tpl-save").textContent = "Créer le bot";
+  if (!tplNameTouched && chosen) document.getElementById("tpl-name").value = ((chosen.name || "Bot") + " copie").slice(0, 80);
+  document.getElementById("tpl-summary").textContent = templateSummary(chosen);
+  const withInput = document.getElementById("tpl-with");
+  const note = document.getElementById("tpl-source-note");
+  if (chosen && !chosen.has_source) {
+    withInput.disabled = true;
+    document.getElementById("tpl-without").checked = true;
+    note.textContent = "Le bot d'origine n'est plus là. Seule la configuration peut être reprise.";
+  } else {
+    withInput.disabled = false;
+    note.textContent = "";
+  }
+}
+function openTemplateUse(botId) {
+  tplMode = "use";
+  tplBotId = botId || "";
+  tplNameTouched = false;
+  document.getElementById("tpl-title").textContent = "Créer un bot depuis un modèle";
+  document.getElementById("tpl-error").textContent = "";
+  document.getElementById("tpl-without").checked = true;
+  document.getElementById("tpl").className = "on";
+  paintTemplateUse();
+  const preferred = (studio.templates || []).filter((item) => item.source_id === botId).pop();
+  if (preferred) document.getElementById("tpl-pick").value = preferred.id;
+  paintTemplateUse();
+  document.getElementById("tpl-name").focus();
+}
 function openCreate(kind) {
   creating = kind;
   color = studio.colors[0] || "#7c5cff";
@@ -3872,6 +4035,60 @@ document.getElementById("create").onsubmit = async (event) => {
   await load();
 };
 document.getElementById("modal").onclick = (event) => { if (event.target.id === "modal") document.getElementById("modal").className = ""; };
+document.getElementById("tpl-cancel").onclick = closeTemplate;
+document.getElementById("tpl").onclick = (event) => { if (event.target.id === "tpl") closeTemplate(); };
+document.getElementById("tpl-form").onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); closeTemplate(); } };
+document.getElementById("tpl-name").oninput = () => { tplNameTouched = true; };
+document.getElementById("tpl-pick").onchange = () => { tplNameTouched = false; paintTemplateUse(); };
+document.getElementById("tpl-delete").onclick = async () => {
+  const chosen = document.getElementById("tpl-pick").value;
+  if (!chosen) return;
+  const button = document.getElementById("tpl-delete");
+  button.disabled = true;
+  document.getElementById("tpl-error").textContent = "";
+  try {
+    const result = await api("/v1/bots/template/delete", {id: chosen});
+    if (result.error) { document.getElementById("tpl-error").textContent = result.error; return; }
+    if (result.studio) studio = result.studio;
+    else await load();
+    tplNameTouched = false;
+    paintTemplateUse();
+    paintSide();
+    toast("Modèle retiré");
+  } catch (problem) {
+    if (problem.message !== "auth") document.getElementById("tpl-error").textContent = "Le modèle n'a pas pu être retiré.";
+  } finally {
+    button.disabled = false;
+  }
+};
+document.getElementById("tpl-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const error = document.getElementById("tpl-error");
+  const save = document.getElementById("tpl-save");
+  const name = document.getElementById("tpl-name").value.replace(/\s+/g, " ").trim();
+  if (!name) { error.textContent = "Indique un nom."; return; }
+  const templates = studio.templates || [];
+  const creating = tplMode === "use" && templates.length > 0;
+  const withPrivate = creating && document.getElementById("tpl-with").checked;
+  save.disabled = true;
+  error.textContent = "";
+  try {
+    const result = creating
+      ? await api("/v1/bots/from-template", {template: document.getElementById("tpl-pick").value, name, private: withPrivate})
+      : await api("/v1/bots/template", {id: tplBotId, name});
+    if (result.error) { error.textContent = result.error; return; }
+    if (result.studio) studio = result.studio;
+    closeTemplate();
+    await load();
+    toast(creating
+      ? (withPrivate ? "« " + name + " » est créé, avec ses données privées" : "« " + name + " » est créé, sans données privées")
+      : "« " + name + " » est enregistré comme modèle");
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "L'enregistrement n'a pas marché. Réessaie.";
+  } finally {
+    save.disabled = false;
+  }
+};
 async function runSearch() {
   const raw = document.getElementById("find").value.trim();
   const seq = ++searchSeq;
