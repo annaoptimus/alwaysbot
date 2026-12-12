@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import secrets
@@ -15,7 +16,18 @@ from pathlib import Path
 from alwaysbot.auth import Gate, identity_email
 from alwaysbot.bot import Bot
 from alwaysbot.config import load_env_file
-from alwaysbot.connectors import Connectors, email_from_id_token, exchange_google_code, github_login, google_auth_url
+from alwaysbot.connectors import (
+    GOOGLE_SERVICES,
+    SLACK_SCOPES,
+    Connectors,
+    email_from_id_token,
+    exchange_google_code,
+    exchange_slack_code,
+    github_login,
+    google_auth_url,
+    scope_granted,
+    slack_auth_url,
+)
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.project_files import ProjectFiles
@@ -39,7 +51,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     studio = Studio(bot.home / "studio.json")
     connectors = Connectors(bot.home / "connectors.json")
     project_files = ProjectFiles(bot.home / "projects")
-    oauth_pending: dict[str, str] = {}
+    oauth_pending: dict[str, tuple[str, str]] = {}
 
     def improve_pending() -> None:
         for item in offline.take_to_improve():
@@ -150,9 +162,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 params = parse_qs(query)
                 state = (params.get("state") or [""])[0]
                 code = (params.get("code") or [""])[0]
-                verifier = oauth_pending.pop(state, "")
+                verifier, service = oauth_pending.pop(state, ("", ""))
+                if service not in GOOGLE_SERVICES:
+                    service = "gmail"
+                name = GOOGLE_SERVICES[service]["name"]
                 if not code or not verifier:
-                    self._send(400, "Google n'a pas confirmé cette autorisation.", "text/html; charset=utf-8")
+                    self._send(400, "Google n'a pas confirmé cette autorisation pour " + name + ".", "text/html; charset=utf-8")
                     return
                 try:
                     tokens = exchange_google_code(
@@ -166,14 +181,57 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(400, "L'échange avec Google a échoué.", "text/html; charset=utf-8")
                     return
                 if not gate.find(email):
-                    self._send(403, "Ce compte Gmail n'est pas autorisé.", "text/html; charset=utf-8")
+                    self._send(403, "Ce compte Google n'est pas autorisé.", "text/html; charset=utf-8")
                     return
-                connectors.save("gmail", {
+                if not scope_granted(str(tokens.get("scope") or ""), GOOGLE_SERVICES[service]["scope"]):
+                    self._send(
+                        403,
+                        "<p>" + name + " n'est pas connecté : l'accès en lecture demandé n'a pas été accordé dans la fenêtre Google. "
+                        "Réessaie et coche la case demandée.</p><p><a href=\"/\">Retour</a></p>",
+                        "text/html; charset=utf-8",
+                    )
+                    return
+                connectors.save(service, {
                     "email": email,
                     "refresh_token": tokens.get("refresh_token") or "",
                     "access_token": tokens.get("access_token") or "",
                 })
-                self._send(200, "<p>Gmail est connecté pour " + email + '.</p><p><a href="/">Retour</a></p>', "text/html; charset=utf-8")
+                self._send(200, "<p>" + name + " est connecté pour " + html.escape(email) + '.</p><p><a href="/">Retour</a></p>', "text/html; charset=utf-8")
+                return
+            if path == "/oauth/slack":
+                params = parse_qs(query)
+                state = (params.get("state") or [""])[0]
+                code = (params.get("code") or [""])[0]
+                _verifier, service = oauth_pending.pop(state, ("", ""))
+                if service != "slack" or not code:
+                    self._send(400, "Slack n'a pas confirmé cette autorisation.", "text/html; charset=utf-8")
+                    return
+                try:
+                    data = exchange_slack_code(
+                        os.environ.get("SLACK_CLIENT_ID", ""),
+                        os.environ.get("SLACK_CLIENT_SECRET", ""),
+                        code,
+                    )
+                except Exception:
+                    self._send(400, "L'échange avec Slack a échoué.", "text/html; charset=utf-8")
+                    return
+                if not data.get("ok") or not data.get("access_token"):
+                    self._send(400, "Slack a refusé cette autorisation.", "text/html; charset=utf-8")
+                    return
+                if not scope_granted(str(data.get("scope") or ""), "channels:read"):
+                    self._send(
+                        403,
+                        "<p>Slack n'est pas connecté : les accès en lecture demandés n'ont pas été accordés.</p><p><a href=\"/\">Retour</a></p>",
+                        "text/html; charset=utf-8",
+                    )
+                    return
+                team = str((data.get("team") or {}).get("name") or "")
+                connectors.save("slack", {"token": data.get("access_token"), "team": team, "scope": data.get("scope") or SLACK_SCOPES})
+                self._send(
+                    200,
+                    "<p>Slack est connecté" + (" pour " + html.escape(team) if team else "") + '.</p><p><a href="/">Retour</a></p>',
+                    "text/html; charset=utf-8",
+                )
                 return
             if path == "/v1/me":
                 email = gate.email_for(self._token())
@@ -207,18 +265,33 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
                 return
-            if path == "/v1/connectors/gmail/start":
-                client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
-                if not client_id:
-                    self._send(200, "La fenêtre Google n'est pas encore branchée. Il manque GOOGLE_CLIENT_ID dans le fichier .env.", "text/plain; charset=utf-8")
+            if path.startswith("/v1/connectors/") and path.endswith("/start"):
+                service = path[len("/v1/connectors/"):-len("/start")]
+                if service in GOOGLE_SERVICES:
+                    client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
+                    if not client_id:
+                        self._send(200, "La fenêtre Google n'est pas encore branchée. Il manque GOOGLE_CLIENT_ID dans le fichier .env.", "text/plain; charset=utf-8")
+                        return
+                    state = secrets.token_urlsafe(24)
+                    verifier = secrets.token_urlsafe(48)
+                    oauth_pending[state] = (verifier, service)
+                    self.send_response(302)
+                    self.send_header("Location", google_auth_url(client_id, state, verifier, service))
+                    self.end_headers()
                     return
-                state = secrets.token_urlsafe(24)
-                verifier = secrets.token_urlsafe(48)
-                oauth_pending[state] = verifier
-                self.send_response(302)
-                self.send_header("Location", google_auth_url(client_id, state, verifier))
-                self.end_headers()
-                return
+                if service == "slack":
+                    client_id = os.environ.get("SLACK_CLIENT_ID", "")
+                    client_secret = os.environ.get("SLACK_CLIENT_SECRET", "")
+                    missing = [key for key, value in (("SLACK_CLIENT_ID", client_id), ("SLACK_CLIENT_SECRET", client_secret)) if not value]
+                    if missing:
+                        self._send(200, "La fenêtre Slack n'est pas encore branchée. Il manque " + " et ".join(missing) + " dans le fichier .env.", "text/plain; charset=utf-8")
+                        return
+                    state = secrets.token_urlsafe(24)
+                    oauth_pending[state] = ("", service)
+                    self.send_response(302)
+                    self.send_header("Location", slack_auth_url(client_id, state))
+                    self.end_headers()
+                    return
             if path == "/v1/chats":
                 chat_id = ""
                 for part in query.split("&"):
@@ -391,8 +464,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if path == "/v1/connectors/connect":
                     service = str(body.get("id") or "")
                     try:
-                        if service == "gmail":
-                            self._send(400, {"error": "Gmail s'ouvre dans la fenêtre Google, pas avec un mot de passe."})
+                        if service in GOOGLE_SERVICES:
+                            name = GOOGLE_SERVICES[service]["name"]
+                            self._send(400, {"error": name + " s'ouvre dans la fenêtre Google, pas avec un mot de passe."})
+                            return
+                        if service == "slack":
+                            self._send(400, {"error": "Slack s'ouvre dans la fenêtre Slack, pas avec un mot de passe."})
                             return
                         if service == "github":
                             login = github_login(str(body.get("secret") or ""))

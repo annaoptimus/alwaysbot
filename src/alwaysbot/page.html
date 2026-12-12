@@ -674,18 +674,19 @@ async function showConnectors() {
   view = {kind: "connectors", id: ""};
   document.getElementById("title").textContent = "Connecteurs";
   const data = await api("/v1/connectors");
-  log.innerHTML = '<div style="max-width:760px;margin:0 auto;display:grid;gap:10px">' +
+  log.innerHTML = '<div style="max-width:760px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:10px">' +
     (data.connectors || []).map((item) =>
-      '<div class="row" style="background:#141414">' +
+      '<div class="row" style="background:#141414;flex-wrap:wrap">' +
       '<span class="avatar" style="background:#222">' + item.icon + '</span>' +
-      '<span class="grow">' + item.name + '<br><span class="muted">' + (item.connected ? "Connecté" : item.hint) + '</span></span>' +
+      '<span class="grow" style="min-width:140px;white-space:normal;overflow-wrap:break-word">' + escapeHtml(item.name) + '<br><span class="muted">' + (item.connected ? "Connecté" + (item.account ? " · " + escapeHtml(item.account) : "") : escapeHtml(item.hint)) + '</span></span>' +
+      '<span style="display:flex;gap:10px;margin-left:auto">' +
       (item.ready ? '<button class="ghost" data-connect="' + item.id + '" type="button">' + (item.connected ? "Changer" : "Connecter") + '</button>' : '<span class="muted">Bientôt</span>') +
       (item.connected ? '<button class="ghost" data-off="' + item.id + '" type="button">Retirer</button>' : '') +
-      '</div>'
+      '</span></div>'
     ).join("") + '</div>';
   log.querySelectorAll("[data-connect]").forEach((button) => {
     button.onclick = async () => {
-      if (button.dataset.connect === "gmail") { location.href = "/v1/connectors/gmail/start"; return; }
+      if (["gmail", "calendar", "drive", "slack"].includes(button.dataset.connect)) { location.href = "/v1/connectors/" + button.dataset.connect + "/start"; return; }
       const secret = prompt("Jeton GitHub");
       if (!secret) return;
       const result = await api("/v1/connectors/connect", {id: button.dataset.connect, secret});
