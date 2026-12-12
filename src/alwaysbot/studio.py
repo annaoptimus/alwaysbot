@@ -347,7 +347,7 @@ class Studio:
             bot["spend"] = spend
             self._write(data)
             info = self._spend_info(bot, now)
-            self._log_spend(data, bot, usage, model, actor, info, before)
+            self._log_spend(data, bot, usage, model, actor, info, before, now)
             return info
 
     def set_spend_limit(self, bot_id: str, limit) -> dict:
@@ -388,10 +388,10 @@ class Studio:
             self._journal_box = found
         return found
 
-    def _journal_add(self, entry: dict) -> None:
+    def _journal_add(self, entry: dict, now: float | None = None) -> None:
         """Record one event. A failure here must not undo the action itself."""
         try:
-            self._journal().add(entry)
+            self._journal().add(entry, now=now)
         except Exception:
             return
 
@@ -438,7 +438,7 @@ class Studio:
     def _grouped(number: int) -> str:
         return f"{int(number):,}".replace(",", " ")
 
-    def _log_spend(self, data: dict, bot: dict, usage: dict, model: str, actor: str, info: dict, before: str) -> None:
+    def _log_spend(self, data: dict, bot: dict, usage: dict, model: str, actor: str, info: dict, before: str, now: float | None = None) -> None:
         prompt, completion, total = self._call_tokens(usage)
         try:
             calls = max(1, int(usage.get("calls") or 1))
@@ -475,7 +475,7 @@ class Studio:
         }
         if cost is not None:
             entry["cost"] = cost
-        self._journal_add(entry)
+        self._journal_add(entry, now)
         level = info.get("level") or "ok"
         if level in ("over", "warn") and level != before:
             if level == "over":
@@ -496,7 +496,7 @@ class Studio:
                 "limit": int(info.get("limit") or 0),
                 "percent": int(info.get("percent") or 0),
                 "month_tokens": int(info.get("tokens") or 0),
-            })
+            }, now)
 
     def _log_invite(self, data: dict, project: dict, actor: str, action: str, member: dict, role_before: str = "", role_after: str = "", how: str = "") -> None:
         actor_id = self.identity(actor)
@@ -619,7 +619,7 @@ class Studio:
         project_id = str(project_id or "")
         if project_id and scope is not None and project_id not in scope:
             raise PermissionError("Le journal est réservé au propriétaire.")
-        kind = kind if kind in ("invite", "spend", "send") else ""
+        kind = kind if kind in ("invite", "spend", "send", "erase") else ""
         if scope is None:
             entries = self._journal().entries(kind, project_id)
         else:
@@ -630,6 +630,39 @@ class Studio:
             if kind and kind != "invite":
                 entries = []
         return {"entries": entries[:200], "kind": kind, "project": project_id}
+
+    def erasure_view(self, actor: str, person: str = "") -> dict:
+        """What the owner would erase for one person, or the list of people when person is empty."""
+        if self.identity(actor) != OWNER:
+            raise PermissionError("Seul le propriétaire peut effacer les données d'une personne.")
+        from alwaysbot import erasure
+        if not str(person or "").strip():
+            with self.lock:
+                return erasure.people(self.path.parent)
+        target = self.identity(person)
+        if not target:
+            raise ValueError("Indique la personne.")
+        if target == OWNER:
+            raise PermissionError("Les données du propriétaire ne s'effacent pas.")
+        with self.lock:
+            return erasure.preview(self.path.parent, target, aliases=[person])
+
+    def erase_person(self, actor: str, person: str, confirm: str = "") -> dict:
+        """Erase one person's data after an explicit confirmation. Accounting is kept, reduced."""
+        if self.identity(actor) != OWNER:
+            raise PermissionError("Seul le propriétaire peut effacer les données d'une personne.")
+        if str(confirm or "") != "effacer":
+            raise ValueError("Confirmation requise. Rien n'a été effacé.")
+        if not str(person or "").strip():
+            raise ValueError("Indique la personne.")
+        target = self.identity(person)
+        if not target:
+            raise ValueError("Indique la personne.")
+        if target == OWNER:
+            raise PermissionError("Les données du propriétaire ne s'effacent pas.")
+        from alwaysbot import erasure
+        with self.lock:
+            return erasure.perform(self.path.parent, target, aliases=[person])
 
     def set_skills(self, bot_id: str, ids) -> dict:
         with self.lock:

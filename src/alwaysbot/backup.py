@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from alwaysbot.coffre import Coffre
 from alwaysbot.datalock import gate_for, hold
+from alwaysbot.erasure import load_register, merge_registers, reapply, save_register
 from alwaysbot.vault import MASK, Vault, is_secret_name, parse_env_assignment
 
 _JSON_SECRET_FIELDS = {"api_key", "refresh_token", "access_token", "client_secret", "password", "id_token"}
@@ -614,6 +615,9 @@ def restore(home: Path, dest_root: Path, backup_id: str, hook=None) -> dict:
         if not chosen["ok"]:
             raise BackupError(chosen["error"] or "Cette sauvegarde est abîmée.")
         safety = _copy_backup(home, dest_root, "safety")
+        # The live erasure register must survive the swap: an older backup does not
+        # cancel an erasure, and the register is reapplied to the restored files.
+        live_register = load_register(home)
         source = chosen["path"]
         payload = Path(tempfile.mkdtemp(prefix="alwaysbot-restore-", dir=str(home.parent)))
         try:
@@ -653,6 +657,9 @@ def restore(home: Path, dest_root: Path, backup_id: str, hook=None) -> dict:
                 if isinstance(secret, str) and len(secret) >= 8 and secret in text:
                     text = text.replace(secret, MASK)
             (home.parent / ".env").write_text(text, encoding="utf-8")
+        merged = merge_registers(live_register, load_register(home))
+        save_register(home, merged)
+        reapply(home, merged)
         rotate(dest_root, protect=(backup_id, safety.name))
         safety_item = _describe(safety)
         return {

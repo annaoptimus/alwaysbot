@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from alwaysbot.datalock import hold
 
-KINDS = ("invite", "spend", "send")
+KINDS = ("invite", "spend", "send", "erase")
 MAX_ENTRIES = 400
 
 # Keys that must never be written, whatever the caller passed.
@@ -37,6 +37,8 @@ _PASSWORD_RE = re.compile(r"(?i)\b(?:mot de passe|password|passwd)\b\s*[:=]?\s*\
 _INT_FIELDS = {
     "tokens", "prompt_tokens", "completion_tokens", "calls", "chars",
     "limit", "month_tokens", "percent",
+    "chats", "messages", "memory", "files", "photos", "access",
+    "removed", "accounting", "years", "retain_until", "mentions",
 }
 _STR_FIELDS = {
     "action", "actor", "actor_name", "summary", "project_id", "project",
@@ -108,7 +110,12 @@ def sanitize(entry: dict) -> dict:
         value = entry.get(key)
         if not isinstance(value, str):
             continue
-        limit = 180 if key == "summary" else 80
+        if key == "summary" and kind == "erase":
+            limit = 500
+        elif key == "summary":
+            limit = 180
+        else:
+            limit = 80
         text = mask_text(value, limit)
         if text:
             out[key] = text
@@ -120,12 +127,19 @@ def sanitize(entry: dict) -> dict:
             out[key] = number
     if "estimated" in entry:
         out["estimated"] = bool(entry.get("estimated"))
+    if entry.get("retained"):
+        out["retained"] = True
     cost = _cost_field(entry.get("cost"))
     if cost is not None:
         out["cost"] = cost
     summary = out.get("summary") or ""
     if not summary:
-        out["summary"] = {"invite": "Invitation", "spend": "Dépense", "send": "Envoi"}[kind]
+        out["summary"] = {
+            "invite": "Invitation",
+            "spend": "Dépense",
+            "send": "Envoi",
+            "erase": "Effacement",
+        }[kind]
     return out
 
 
@@ -169,14 +183,63 @@ class Journal:
             clean["id"] = "j" + str(data["seq"])
             clean["at"] = int(moment)
             data["entries"].append(clean)
-            if len(data["entries"]) > MAX_ENTRIES:
-                data["entries"] = data["entries"][-MAX_ENTRIES:]
+            data["entries"] = self._trim(data["entries"], moment)
             self._write(data)
         return self._public(clean)
 
+    def replace_entries(self, entries: list[dict], now: float | None = None) -> None:
+        """Replace the log with these entries, keeping ids and accounting retention."""
+        moment = time.time() if now is None else float(now)
+        cleaned = []
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            try:
+                body = sanitize(item)
+            except ValueError:
+                continue
+            body["id"] = str(item.get("id") or "")
+            try:
+                body["at"] = int(item.get("at") or 0)
+            except (TypeError, ValueError):
+                body["at"] = 0
+            if item.get("retained"):
+                until = _int_field(item.get("retain_until"))
+                if until:
+                    body["retained"] = True
+                    body["retain_until"] = until
+            cleaned.append(body)
+        with self.lock:
+            data = self._read()
+            data["entries"] = self._trim(cleaned, moment)
+            self._write(data)
+
+    def _trim(self, entries: list[dict], now: float) -> list[dict]:
+        """Drop expired accounting, then cap ordinary lines. Retained lines stay until their date."""
+        kept = []
+        for item in entries:
+            if item.get("retained"):
+                try:
+                    until = int(item.get("retain_until") or 0)
+                except (TypeError, ValueError):
+                    until = 0
+                if until and until <= int(now):
+                    continue
+            kept.append(item)
+        ordinary = [item for item in kept if not item.get("retained")]
+        if len(ordinary) > MAX_ENTRIES:
+            drop = {id(item) for item in ordinary[:-MAX_ENTRIES]}
+            kept = [item for item in kept if id(item) not in drop]
+        return kept
+
     def entries(self, kind: str = "", project_id: str = "") -> list[dict]:
         """Newest first. kind and project_id narrow the list when set."""
-        data = self._read()
+        with self.lock:
+            data = self._read()
+            trimmed = self._trim(data["entries"], time.time())
+            if len(trimmed) != len(data["entries"]):
+                data["entries"] = trimmed
+                self._write(data)
         found = []
         for item in data["entries"]:
             if kind and item.get("kind") != kind:

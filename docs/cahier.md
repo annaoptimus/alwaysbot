@@ -64,7 +64,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Coffre de photos et fichiers confidentiels : chiffrés dans le coffre, visibles seulement par le propriétaire, jamais en clair dans les sauvegardes ni envoyés au modèle par erreur.
 - [x] Refonte du design et de l'ergonomie : dépasser Grok et Mausbot en finition visuelle, typographie, espacements, contrastes, animations discrètes, barre latérale, menus et saisie, tout en restant simple, sombre et irréprochable sur téléphone.
 - [x] Journal : invitations, dépenses, envois.
-- [ ] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
+- [x] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
 - [ ] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
 - [ ] Connecter un compte pour récupérer factures, commandes ou réservations.
 - [ ] Modèle de bot : on le copie avec ou sans ses données privées.

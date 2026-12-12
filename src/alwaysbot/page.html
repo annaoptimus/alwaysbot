@@ -736,6 +736,46 @@
   .je .kind.spend { color: #f5d99a; }
   .je .kind.warn, .je .kind.over { color: #ffb3a8; }
   .je .kind.send { color: #9be3bd; }
+  .je .kind.erase { color: #ffb3a8; }
+  .erase { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
+  .erase .lead, .erase .note { margin: 0; color: #b4b4bc; font-size: 14.5px; line-height: 1.5; }
+  .erase h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+  .erase-list { display: grid; gap: 8px; }
+  .erase-person {
+    width: 100%; text-align: left; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px;
+    padding: 12px 14px; display: flex; gap: 10px; align-items: center; min-height: 52px; color: #f4f4f5;
+  }
+  .erase-person:hover, .erase-person:focus-visible { border-color: #555; background: #1a1a1a; }
+  .erase-person.on { border-color: #f3f3f3; background: #1c1c1c; }
+  .erase-person .who { display: grid; gap: 2px; min-width: 0; }
+  .erase-person .who b { font-weight: 600; overflow-wrap: anywhere; }
+  .erase-person .who span { color: #9a9a9a; font-size: 13px; overflow-wrap: anywhere; }
+  .erase-card {
+    background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px;
+    display: grid; gap: 12px;
+  }
+  .erase-card ul, #erase-confirm ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .erase-card li, #erase-confirm li { line-height: 1.45; }
+  .erase-cols { display: grid; gap: 12px; }
+  @media (min-width: 640px) { .erase-cols { grid-template-columns: 1fr 1fr; } }
+  .erase-block { display: grid; gap: 6px; }
+  .erase-block .label { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #9a9a9a; }
+  .erase-go, #erase-go {
+    border: 0; border-radius: 999px; background: #3a2424; color: #ffb3a6;
+    padding: 10px 16px; min-height: 44px; justify-self: start; font-weight: 600;
+  }
+  .erase-go:hover, #erase-go:hover { background: #4a2c2c; }
+  #erase-confirm { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 8; place-items: center; padding: 16px; }
+  #erase-confirm.on { display: grid; }
+  #erase-confirm form {
+    width: min(480px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px;
+    padding: 16px; display: grid; gap: 10px; max-height: calc(100dvh - 32px); overflow: auto;
+  }
+  #erase-confirm h1 { font-size: 18px; margin: 0; }
+  #erase-confirm p { margin: 0; line-height: 1.45; }
+  #erase-confirm .hint { color: #9a9a9a; font-size: 13px; }
+  #erase-confirm-error { color: #ff8a8a; font-size: 14px; }
+  #erase-confirm-error:empty { display: none; }
   .je .when { color: #9a9a9a; font-size: 13px; margin-left: auto; }
   .je .sum { line-height: 1.45; overflow-wrap: anywhere; }
   @media (max-width: 560px) {
@@ -748,6 +788,12 @@
     #backup-confirm form { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     #backup-confirm .actions { flex-direction: column-reverse; }
     #backup-confirm .actions button { width: 100%; min-height: 44px; }
+    .erase-go { width: 100%; }
+    .erase-person { min-height: 48px; }
+    #erase-confirm { padding: 0; align-items: end; }
+    #erase-confirm form { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 85dvh; }
+    #erase-confirm .actions { flex-direction: column-reverse; }
+    #erase-confirm .actions button { width: 100%; min-height: 44px; }
   }
 
   /* Finition : typographie, espacements, contrastes, menus, saisie, téléphone. */
@@ -922,7 +968,7 @@
   #login form { display: grid; gap: 10px; }
   #login h1 { font-size: 34px; font-weight: 600; letter-spacing: -.04em; }
   #login .muted { font-size: 15.5px; line-height: 1.55; max-width: 38ch; color: var(--muted); }
-  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #marker-pick .box {
+  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #erase-confirm form, #marker-pick .box {
     background: #16161a; border: 1px solid rgba(255,255,255,.1);
     box-shadow: 0 24px 80px rgba(0,0,0,.55);
   }
@@ -1102,6 +1148,19 @@
     <div class="actions">
       <button type="button" id="coffre-cancel">Annuler</button>
       <button type="submit" id="coffre-go">Supprimer</button>
+    </div>
+  </form>
+</div>
+<div id="erase-confirm">
+  <form id="erase-confirm-form">
+    <h1 id="erase-confirm-title">Effacer ces données ?</h1>
+    <p id="erase-confirm-text"></p>
+    <div id="erase-confirm-body"></div>
+    <p class="hint">C’est définitif. Les sauvegardes déjà faites ne remettront pas ces données : l’effacement est réappliqué à la restauration. Le journal note l’effacement sans le nom ni les messages.</p>
+    <p id="erase-confirm-error"></p>
+    <div class="actions">
+      <button type="button" id="erase-cancel">Annuler</button>
+      <button type="submit" id="erase-go">Effacer définitivement</button>
     </div>
   </form>
 </div>
@@ -1734,7 +1793,8 @@ function paintShare(error) {
       (memberRole(member) !== "owner" && member.status !== "actif" ? '<span class="tag invited">Invité</span>' : "") + '</span></div>' +
       '<div class="acts">' + roleControl(member) +
       (canInvite && member.invite_token ? '<button type="button" data-copy-invite="' + escapeHtml(member.invite_token) + '">Copier le lien</button>' : "") +
-      (owner && memberRole(member) !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") + '</div></div>'
+      (owner && memberRole(member) !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") +
+      (isOwner() && memberRole(member) !== "owner" ? '<button type="button" data-erase="' + escapeHtml(member.id) + '">Effacer les données</button>' : "") + '</div></div>'
     ).join("") +
     (canInvite ? '<form class="share-row" id="invite-form"><input id="invite-who" placeholder="Nom ou email à inviter" maxlength="80" autocomplete="off" aria-label="Nom ou email à inviter"><button class="primary" type="submit">Inviter</button></form>' : "") +
     '<p id="share-error">' + escapeHtml(error || "") + '</p>' +
@@ -1778,6 +1838,13 @@ function paintShare(error) {
     button.onclick = async () => {
       if (!confirm("Rejeter cette personne du projet ?")) return;
       if (refresh(await api("/v1/projects/members/remove", {project: sharing, member: button.dataset.reject}))) toast("Personne rejetée");
+    };
+  });
+  box.querySelectorAll("[data-erase]").forEach((button) => {
+    button.onclick = () => {
+      const person = button.dataset.erase || "";
+      closeShare();
+      showErasure(person);
     };
   });
   document.getElementById("memory-form").onsubmit = async (event) => {
@@ -1998,6 +2065,7 @@ function paintSide() {
     (isOwner() ? '<button class="new' + onNav("coffre") + '" id="open-coffre" type="button"' + (onNav("coffre") ? ' aria-current="page"' : '') + '>Fichiers confidentiels</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("backups") + '" id="open-backups" type="button"' + (onNav("backups") ? ' aria-current="page"' : '') + '>Sauvegardes</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("journal") + '" id="open-journal" type="button"' + (onNav("journal") ? ' aria-current="page"' : '') + '>Journal</button>' : '') +
+    (isOwner() ? '<button class="new' + onNav("erasure") + '" id="open-erasure" type="button"' + (onNav("erasure") ? ' aria-current="page"' : '') + '>Effacer des données</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("machines") + '" id="open-machines" type="button"' + (onNav("machines") ? ' aria-current="page"' : '') + '>Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
@@ -2060,6 +2128,7 @@ function bindSide() {
   bind("#open-coffre", "onclick", () => () => showCoffre());
   bind("#open-backups", "onclick", () => () => showBackups());
   bind("#open-journal", "onclick", () => () => showJournal(""));
+  bind("#open-erasure", "onclick", () => () => showErasure(""));
   bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
   bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
@@ -2482,11 +2551,13 @@ const JOURNAL_FILTERS = [
   {id: "invite", label: "Invitations"},
   {id: "spend", label: "Dépenses"},
   {id: "send", label: "Envois"},
+  {id: "erase", label: "Effacements"},
 ];
 function journalKindLabel(entry) {
   if (entry.action === "warn") return "Avertissement";
   if (entry.kind === "invite") return "Invitation";
   if (entry.kind === "spend") return "Dépense";
+  if (entry.kind === "erase") return "Effacement";
   return "Envoi";
 }
 async function showJournal(projectId) {
@@ -2531,7 +2602,7 @@ async function showJournal(projectId) {
     }).join("");
     const empty = journalKind ? "Rien dans cette catégorie." : "Rien dans le journal pour l’instant.";
     log.innerHTML = '<div class="journal">' +
-      '<p class="lead">Qui a invité, dépensé ou envoyé, avec l’heure. Le texte des messages et les secrets n’y sont pas.</p>' +
+      '<p class="lead">Qui a invité, dépensé ou envoyé, avec l’heure. Le texte des messages et les secrets n’y sont pas. Un effacement y est noté sans le nom de la personne ni les messages retirés.</p>' +
       scope +
       '<div class="journal-filters" role="group" aria-label="Filtrer le journal">' + filters + '</div>' +
       (rows || '<p class="muted">' + empty + '</p>') +
@@ -2546,6 +2617,126 @@ async function showJournal(projectId) {
   const all = document.getElementById("journal-all");
   if (all) all.onclick = () => { journalProject = ""; showJournal(); };
 }
+let erasePerson = "";
+let eraseBusy = false;
+function closeEraseConfirm() {
+  eraseBusy = false;
+  const box = document.getElementById("erase-confirm");
+  if (box) box.className = "";
+  const error = document.getElementById("erase-confirm-error");
+  if (error) error.textContent = "";
+  const go = document.getElementById("erase-go");
+  if (go) { go.disabled = false; go.textContent = "Effacer définitivement"; }
+}
+function eraseLists(data) {
+  const erased = (data.erased || []).map((item) => "<li>" + escapeHtml(item.label) + "</li>").join("");
+  const kept = data.kept || {};
+  const keptLine = kept.count
+    ? (kept.count + (kept.count > 1 ? " écritures" : " écriture") + (kept.until ? ", jusqu’au " + kept.until : "") + ". " + (kept.what || ""))
+    : (kept.detail || "Aucune écriture comptable à conserver.");
+  return '<div class="erase-cols"><div class="erase-block"><div class="label">Sera effacé</div>' +
+    (erased ? "<ul>" + erased + "</ul>" : '<p class="note">Rien à effacer pour l’instant.</p>') +
+    '</div><div class="erase-block"><div class="label">Sera conservé</div><p>' + escapeHtml(keptLine) + "</p>" +
+    (kept.count && kept.detail ? '<p class="note">' + escapeHtml(kept.detail) + "</p>" : "") +
+    "</div></div>";
+}
+async function showErasure(personId) {
+  if (typeof personId === "string") erasePerson = personId;
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "erasure", id: erasePerson};
+  paintPauseBanner();
+  paintSendMode();
+  document.getElementById("title").textContent = "Effacer des données";
+  let list = {};
+  let detail = null;
+  try {
+    list = await api("/v1/erasure");
+    if (erasePerson) detail = await api("/v1/erasure?person=" + encodeURIComponent(erasePerson));
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    list = {error: "La liste n’a pas pu être lue."};
+  }
+  if (view.kind !== "erasure") return;
+  if (list.error) {
+    log.innerHTML = '<div class="erase"><p class="lead">' + escapeHtml(list.error) + "</p></div>";
+    return;
+  }
+  const people = list.people || [];
+  const rows = people.map((person) => {
+    const on = person.id === erasePerson;
+    const projects = (person.projects || []).join(", ");
+    return '<button type="button" class="erase-person' + (on ? " on" : "") + '" data-erase-person="' + escapeHtml(person.id) + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+      '<span class="who"><b>' + escapeHtml(person.name || person.id) + "</b>" +
+      (projects ? "<span>" + escapeHtml(projects) + "</span>" : "<span>Discussions ou journal</span>") +
+      "</span></button>";
+  }).join("");
+  let card = "";
+  if (detail && detail.error) card = '<div class="erase-card"><p>' + escapeHtml(detail.error) + "</p></div>";
+  else if (detail && detail.person) {
+    const kept = detail.kept || {};
+    card = '<div class="erase-card"><h2>' + escapeHtml(detail.person.name || detail.person.id) + "</h2>" +
+      (detail.already
+        ? "<p>Ces données sont déjà effacées. La comptabilité restante court encore" + (kept.until ? " jusqu’au " + escapeHtml(kept.until) : "") + ".</p>"
+        : eraseLists(detail)) +
+      '<p class="note">' + escapeHtml(detail.law || "") + " " + escapeHtml(detail.backups || "") + "</p>" +
+      (detail.already ? "" : '<button type="button" class="erase-go" id="erase-ask">Effacer…</button>') +
+      "</div>";
+  }
+  log.innerHTML = '<div class="erase">' +
+    '<p class="lead">Seul le propriétaire efface les données d’une personne : ses messages et discussions privées, sa mémoire, ses fichiers et photos dont le nom ou le texte la concernent, ses invitations et ses accès, et les lignes du journal qui la nomment. Une personne invitée ne le fait pas, même pour elle-même. La comptabilité reste le temps légal, réduite au minimum : montants, dates, références, sans le contenu des messages.</p>' +
+    '<p class="note">' + escapeHtml(list.law || "") + "</p>" +
+    (rows ? '<div class="erase-list" role="list">' + rows + "</div>" : '<p class="muted">Aucune autre personne pour l’instant.</p>') +
+    card + "</div>";
+  log.querySelectorAll("[data-erase-person]").forEach((button) => {
+    button.onclick = () => showErasure(button.dataset.erasePerson || "");
+  });
+  const ask = document.getElementById("erase-ask");
+  if (ask && detail) ask.onclick = () => askErase(detail);
+}
+function askErase(detail) {
+  if (!detail || !detail.person || eraseBusy) return;
+  document.getElementById("erase-confirm-title").textContent = "Effacer les données de " + (detail.person.name || detail.person.id) + " ?";
+  document.getElementById("erase-confirm-text").textContent = "Confirme ce qui sera effacé, et ce qui sera conservé pour la comptabilité.";
+  document.getElementById("erase-confirm-body").innerHTML = eraseLists(detail);
+  document.getElementById("erase-confirm-error").textContent = "";
+  const go = document.getElementById("erase-go");
+  go.disabled = false;
+  go.textContent = "Effacer définitivement";
+  document.getElementById("erase-confirm").className = "on";
+  document.getElementById("erase-cancel").focus();
+}
+document.getElementById("erase-cancel").onclick = () => closeEraseConfirm();
+document.getElementById("erase-confirm").addEventListener("click", (event) => {
+  if (event.target.id === "erase-confirm") closeEraseConfirm();
+});
+document.getElementById("erase-confirm").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeEraseConfirm();
+});
+document.getElementById("erase-confirm-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!erasePerson || eraseBusy) return;
+  eraseBusy = true;
+  const go = document.getElementById("erase-go");
+  go.disabled = true;
+  go.textContent = "Effacement…";
+  let result = {};
+  try { result = await api("/v1/erasure", {person: erasePerson, confirm: "effacer"}); }
+  catch (problem) { result = {error: problem.message === "auth" ? "" : "L’effacement n’a pas abouti."}; }
+  eraseBusy = false;
+  if (go) { go.disabled = false; go.textContent = "Effacer définitivement"; }
+  if (result.error) {
+    document.getElementById("erase-confirm-error").textContent = result.error;
+    return;
+  }
+  closeEraseConfirm();
+  toast("Données effacées. La comptabilité conservée reste au journal.");
+  erasePerson = "";
+  await load();
+  if (view.kind === "erasure") await showErasure("");
+};
 async function showBackups() {
   leaveRoom();
   setHeadActions("");
@@ -3794,7 +3985,7 @@ function paintSendMode() {
   const row = document.getElementById("send-mode-row");
   const button = document.getElementById("send-mode");
   const note = document.getElementById("editing-note");
-  const quiet = view.kind === "backups" || view.kind === "coffre" || view.kind === "journal";
+  const quiet = view.kind === "backups" || view.kind === "coffre" || view.kind === "journal" || view.kind === "erasure";
   row.hidden = view.kind === "room" || quiet;
   document.getElementById("composer").hidden = quiet;
   const dock = document.getElementById("dock");

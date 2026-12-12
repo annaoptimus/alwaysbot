@@ -689,6 +689,15 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 except PermissionError as exc:
                     self._send(403, {"error": str(exc)})
                 return
+            if path == "/v1/erasure":
+                params = parse_qs(query)
+                try:
+                    self._send(200, studio.erasure_view(self._me(), (params.get("person") or [""])[0]))
+                except PermissionError as exc:
+                    self._send(403, {"error": str(exc)})
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                return
             if path == "/v1/rooms":
                 project_id = (parse_qs(query).get("project") or [""])[0]
                 try:
@@ -937,6 +946,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if self._guest_blocked(path, self.GUEST_POST):
                 return
             me = self._me()
+            if path == "/v1/erasure":
+                try:
+                    result = studio.erase_person(me, str(body.get("person") or ""), str(body.get("confirm") or ""))
+                except PermissionError as exc:
+                    self._send(403, {"error": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                self._send(200, result)
+                return
             if path == "/v1/hosts/declare":
                 try:
                     name = str(body.get("name") or "").strip()
