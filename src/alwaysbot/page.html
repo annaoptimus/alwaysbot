@@ -123,6 +123,26 @@
   #composer input { flex: 1; background: transparent; border: 0; font-size: 16px; padding: 10px 0; }
   #composer input:focus { outline: none; }
   #send { width: 36px; height: 36px; border: 0; border-radius: 50%; background: #f3f3f3; color: #000; }
+  /* Brouillon avant envoi, ou envoi direct : a small control above the composer, on the right. */
+  #send-mode-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; width: min(760px, calc(100% - 24px)); margin: 0 auto 4px; min-height: 0; }
+  #send-mode-row[hidden] { display: none; }
+  #editing-note { color: #d0c4ff; font-size: 12.5px; margin-right: auto; padding-left: 12px; }
+  #editing-note[hidden] { display: none; }
+  #send-mode { border: 1px solid #262626; background: #101010; color: #b5b5b5; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  #send-mode:hover, #send-mode:focus-visible { background: #1a1a1a; color: #e0e0e0; outline: none; }
+  #send-mode.draft { color: #d0c4ff; border-color: #3a3458; }
+  #send-mode .caret { font-size: 10px; opacity: .8; }
+  #pop button .tick { display: inline-block; width: 18px; color: #d0c4ff; }
+  .draft { max-width: 760px; width: fit-content; max-width: min(760px, 92%); margin: 0 auto 14px; margin-left: auto; border: 1px dashed #5b5286; border-radius: 18px; padding: 10px 14px 10px; background: #12101c; }
+  .draft-label { color: #d0c4ff; font-size: 12.5px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+  .draft-text { line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: #e6e6e6; }
+  .draft-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+  .draft-actions button { border: 1px solid #333; background: #1c1c1c; color: #e6e6e6; border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+  .draft-actions button:hover, .draft-actions button:focus-visible { background: #262626; outline: none; }
+  .draft-actions button.send { background: #f3f3f3; border-color: #f3f3f3; color: #000; }
+  .draft-actions button.send:hover { background: #fff; }
+  .draft-actions button:disabled { opacity: .55; cursor: default; }
+  @media (max-width: 560px) { .draft { max-width: 100%; } .draft-actions button { padding: 7px 13px; font-size: 14px; } }
   #shade { display: none; }
   #modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 5; place-items: center; padding: 16px; }
   #modal.on { display: grid; }
@@ -372,6 +392,10 @@
       <button id="hits-close" type="button" aria-label="Fermer les résultats">×</button>
     </div>
     <div id="log"></div>
+    <div id="send-mode-row">
+      <span id="editing-note" hidden>Modification du brouillon</span>
+      <button id="send-mode" type="button" aria-haspopup="menu" aria-label="Mode d'envoi"></button>
+    </div>
     <form id="composer">
       <div id="mentions" role="listbox" aria-label="Agents du projet"></div>
       <input id="message" placeholder="Écris ici" autocomplete="off">
@@ -549,6 +573,10 @@ function showPop(event, actions) {
   const box = pop.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8)) + "px";
   pop.style.top = Math.max(8, Math.min(y, window.innerHeight - box.height - 8)) + "px";
+  if (event.anchorAbove) {
+    pop.style.left = Math.max(8, Math.min(event.clientX - box.width, window.innerWidth - box.width - 8)) + "px";
+    pop.style.top = Math.max(8, event.clientY - box.height - 6) + "px";
+  }
   pop.querySelectorAll("button").forEach((button) => { button.onclick = (click) => { click.stopPropagation(); hidePop(); longPressed = false; actions[button.dataset.i].run(); }; });
   const first = pop.querySelector("button");
   if (first && event.type !== "touchstart" && matchMedia("(hover: hover)").matches) first.focus({preventScroll: true});
@@ -1560,10 +1588,12 @@ async function openChat(id, query) {
   const bot = botBy(chat.bot_id);
   document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
   log.innerHTML = "";
-  if (!chat.messages.length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
+  if (!chat.messages.length && !chat.draft) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
   hitQuery = query || "";
   chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model));
   paintQueue(chat);
+  paintDraft(chat);
+  paintSendMode();
   showHits();
   chatPrint[chat.id] = printOf(chat);
   await api("/v1/chats/read", {id});
@@ -1595,8 +1625,9 @@ function botChats(id) {
   return studio.chats.filter((chat) => chat.bot_id === id);
 }
 function isBlank(chat) {
+  if (chat.draft) return false;
   const full = current && current.id === chat.id ? current : null;
-  if (full) return !full.messages.length;
+  if (full) return !full.messages.length && !full.draft;
   return !chat.title && !(chat.messages && chat.messages.length);
 }
 function chatTime(chat) {
@@ -1607,6 +1638,7 @@ function chatTime(chat) {
   return sameDay ? d.toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString("fr-BE", {day: "numeric", month: "short"});
 }
 function setHeadActions(botId) {
+  paintSendMode();
   const chatsBtn = document.getElementById("head-chats");
   const newBtn = document.getElementById("head-new");
   headBot = botId || "";
@@ -1752,7 +1784,7 @@ function queueOf(chat) {
 }
 function printOf(chat) {
   const queue = queueOf(chat);
-  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || ""]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id)]);
+  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || ""]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id), chat.draft || ""]);
 }
 function paintQueue(chat) {
   log.querySelectorAll(".queue-note").forEach((node) => node.remove());
@@ -1791,9 +1823,10 @@ function repaintChat(chat) {
   const before = log.scrollTop;
   log.innerHTML = "";
   const bot = botBy(chat.bot_id);
-  if (!chat.messages.length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
+  if (!chat.messages.length && !chat.draft) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
   chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model));
   paintQueue(chat);
+  paintDraft(chat);
   showHits();
   if (!stick) log.scrollTop = before;
   document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
@@ -2131,6 +2164,7 @@ function leaveRoom() {
     room = null;
     document.getElementById("message").placeholder = "Écris ici";
     hideMentions();
+    setTimeout(paintSendMode, 0);  // the caller sets the new view right after
   }
 }
 /* Mention suggestions: typing @ in the room proposes the project's agents. */
@@ -2199,6 +2233,16 @@ document.getElementById("message").addEventListener("keydown", (event) => {
 document.getElementById("message").addEventListener("blur", () => setTimeout(hideMentions, 150));
 document.getElementById("composer").onsubmit = async (event) => {
   event.preventDefault();
+  if (draftModeForChat()) {
+    const field = document.getElementById("message");
+    const draftText = field.value.trim();
+    if (!draftText) return;
+    if (!current) { await openNewChat(); }
+    if (!current || view.kind !== "chat") return;
+    field.value = "";
+    await keepDraft(current.id, draftText);
+    return;
+  }
   if (view.kind === "room") {
     const field = document.getElementById("message");
     const text = field.value.trim();
@@ -2214,6 +2258,12 @@ document.getElementById("composer").onsubmit = async (event) => {
   if (!text || !current) return;
   const chatId = current.id;
   input.value = "";
+  if (editingDraft === chatId && current.draft) {
+    // The draft was being edited and is sent directly: it is no longer a draft.
+    editingDraft = "";
+    try { await api("/v1/chats/draft/delete", {id: chatId}); } catch (error) { /* the draft stays visible if it could not be removed */ }
+    if (current && current.id === chatId) { delete current.draft; }
+  }
   const line = addLine("user", text, true);
   sending[chatId] = (sending[chatId] || 0) + 1;
   if (viewing(chatId)) paintQueue(current);
@@ -2241,6 +2291,148 @@ document.getElementById("composer").onsubmit = async (event) => {
   }
   await load();
 };
+
+/* ---- Brouillon avant envoi, ou envoi direct, au choix ---- */
+let editingDraft = "";   // discussion whose draft is being edited in the composer
+let draftBusy = "";      // discussion whose draft action is running
+function sendMode() { return studio.send_mode === "draft" ? "draft" : "direct"; }
+function draftModeForChat() { return sendMode() === "draft" && view.kind !== "room"; }
+function paintSendMode() {
+  const row = document.getElementById("send-mode-row");
+  const button = document.getElementById("send-mode");
+  const note = document.getElementById("editing-note");
+  row.hidden = view.kind === "room";
+  const draft = sendMode() === "draft";
+  button.className = draft ? "draft" : "";
+  button.innerHTML = (draft ? "✎ Brouillon avant envoi" : "Envoi direct") + ' <span class="caret" aria-hidden="true">▾</span>';
+  button.title = "Mode d'envoi : " + (draft ? "Brouillon avant envoi" : "Envoi direct");
+  button.setAttribute("aria-label", "Mode d'envoi : " + (draft ? "Brouillon avant envoi" : "Envoi direct"));
+  const field = document.getElementById("message");
+  if (view.kind !== "room") field.placeholder = draft ? "Écris ici · gardé en brouillon" : "Écris ici";
+  const editing = !!(editingDraft && view.kind === "chat" && current && current.id === editingDraft && current.draft);
+  if (editingDraft && !editing) editingDraft = "";
+  note.hidden = !editing;
+}
+async function chooseSendMode(mode) {
+  let data = {};
+  try { data = await api("/v1/send-mode", {mode}); } catch (error) { data = {error: "Le choix n'a pas pu être enregistré."}; }
+  if (data.error) { toast(data.error); return; }
+  studio.send_mode = data.send_mode;
+  paintSendMode();
+  toast(data.send_mode === "draft" ? "Brouillon avant envoi : Entrée garde le message en brouillon." : "Envoi direct : le message part tout de suite.");
+}
+document.getElementById("send-mode").onclick = (event) => {
+  event.stopPropagation();
+  const mode = sendMode();
+  const rect = event.currentTarget.getBoundingClientRect();
+  showPop({preventDefault() {}, stopPropagation() {}, clientX: rect.right, clientY: rect.top, type: "click", anchorAbove: true}, [
+    {label: (mode === "direct" ? "✓ " : "    ") + "Envoi direct", run: () => chooseSendMode("direct")},
+    {label: (mode === "draft" ? "✓ " : "    ") + "Brouillon avant envoi", run: () => chooseSendMode("draft")},
+  ]);
+};
+function draftHtml(chat) {
+  const busy = draftBusy === chat.id;
+  return '<div class="draft" role="status" data-draft="' + escapeHtml(chat.id) + '">' +
+    '<div class="draft-label"><span aria-hidden="true">✎</span><span>Brouillon — pas encore envoyé</span></div>' +
+    '<div class="draft-text">' + escapeHtml(chat.draft || "") + '</div>' +
+    '<div class="draft-actions">' +
+    '<button type="button" data-draft-edit' + (busy ? " disabled" : "") + '>Modifier</button>' +
+    '<button type="button" class="send" data-draft-send' + (busy ? " disabled" : "") + '>Envoyer</button>' +
+    '<button type="button" data-draft-delete' + (busy ? " disabled" : "") + '>Supprimer</button>' +
+    '</div></div>';
+}
+function paintDraft(chat) {
+  log.querySelectorAll(".draft").forEach((node) => node.remove());
+  if (!chat || !chat.draft) { paintSendMode(); return; }
+  const box = document.createElement("div");
+  box.innerHTML = draftHtml(chat);
+  const node = box.firstChild;
+  log.appendChild(node);
+  node.querySelector("[data-draft-edit]").onclick = () => editDraft(chat.id);
+  node.querySelector("[data-draft-send]").onclick = () => sendDraft(chat.id);
+  node.querySelector("[data-draft-delete]").onclick = () => deleteDraft(chat.id);
+  log.scrollTop = log.scrollHeight;
+  paintSendMode();
+}
+async function refreshDraftChat(chatId, chat) {
+  if (!chat) {
+    try { chat = (await api("/v1/chats?id=" + encodeURIComponent(chatId))).chat; } catch (error) { chat = null; }
+  }
+  if (chat && viewing(chatId)) {
+    current = chat;
+    repaintChat(chat);
+    chatPrint[chatId] = printOf(chat);
+  }
+  await load();
+}
+async function keepDraft(chatId, text) {
+  // Editing replaces the draft; a new text written while a draft exists is added under it, so nothing is lost.
+  const editing = editingDraft === chatId;
+  const before = current && current.id === chatId ? (current.draft || "") : "";
+  const full = editing || !before ? text : before + "\n" + text;
+  let data = {};
+  try { data = await api("/v1/chats/draft", {id: chatId, text: full}); } catch (error) { data = {error: "Le brouillon n'a pas pu être gardé."}; }
+  if (data.error || !data.chat) {
+    toast(data.error || "Le brouillon n'a pas pu être gardé.");
+    const field = document.getElementById("message");
+    if (viewing(chatId) && !field.value) field.value = text;
+    return;
+  }
+  if (editing) editingDraft = "";
+  await refreshDraftChat(chatId, data.chat);
+}
+function editDraft(chatId) {
+  if (!current || current.id !== chatId || !current.draft) return;
+  const field = document.getElementById("message");
+  field.value = current.draft;
+  editingDraft = chatId;
+  paintSendMode();
+  field.focus();
+  try { field.setSelectionRange(field.value.length, field.value.length); } catch (e) {}
+}
+async function sendDraft(chatId) {
+  if (draftBusy) return;
+  draftBusy = chatId;
+  if (current && current.id === chatId) paintDraft(current);
+  let data = {};
+  try {
+    data = await api("/v1/chats/draft/send", {id: chatId, thread: chatId, offline: !navigator.onLine});
+  } catch (error) {
+    data = {error: "Le brouillon n'a pas pu être envoyé. Vérifie la connexion."};
+  }
+  draftBusy = "";
+  if (data.error) {
+    toast(data.error);
+    await refreshDraftChat(chatId);
+    return;
+  }
+  if (editingDraft === chatId) {
+    // The draft was sent while being edited: the edited text in the composer is no longer a draft to update.
+    editingDraft = "";
+  }
+  if (data.status === "queued") {
+    sending[chatId] = sending[chatId] || 0;
+    await refreshDraftChat(chatId, data.chat);
+    watch(chatId);
+    return;
+  }
+  // Offline handling answered like for a normal message.
+  await refreshDraftChat(chatId, data.chat);
+  if (viewing(chatId) && data.reply && !(data.chat && data.chat.messages && data.chat.messages.length)) addLine("assistant", data.reply, false, data.model);
+}
+async function deleteDraft(chatId) {
+  if (draftBusy) return;
+  let data = {};
+  try { data = await api("/v1/chats/draft/delete", {id: chatId}); } catch (error) { data = {error: "Le brouillon n'a pas pu être supprimé."}; }
+  if (data.error) { toast(data.error); return; }
+  if (editingDraft === chatId) {
+    editingDraft = "";
+    const field = document.getElementById("message");
+    if (current && field.value === current.draft) field.value = "";
+  }
+  await refreshDraftChat(chatId, data.chat);
+  toast("Brouillon supprimé");
+}
 
 /* ---- Notifications: a reply arrived while the page was not being looked at ---- */
 const BASE_TITLE = "AlwaysBot";
@@ -2381,12 +2573,28 @@ async function handleRepliesNow(data, first) {
   }
   if (readLater.length) { studio = await api("/v1/studio"); paintSide(); }
 }
+async function refreshDraftFromElsewhere() {
+  // A draft written, edited, sent or deleted on another device shows up here too.
+  if (view.kind !== "chat" || !current || draftBusy) return;
+  const chatId = current.id;
+  const listed = studio.chats.find((chat) => chat.id === chatId);
+  if (!listed || !(listed.draft || current.draft)) return;
+  let chat = null;
+  try { chat = (await api("/v1/chats?id=" + encodeURIComponent(chatId))).chat; } catch (error) { return; }
+  if (!chat || !viewing(chatId) || !current) return;
+  if ((chat.draft || "") === (current.draft || "") && printOf(chat) === chatPrint[chatId]) return;
+  current = chat;
+  repaintChat(chat);
+  chatPrint[chatId] = printOf(chat);
+}
 async function pollStudio() {
   if (pollBusy || !document.getElementById("app").classList.contains("on")) return;
   pollBusy = true;
   try {
     const data = await api("/v1/studio");
     studio = data;
+    paintSendMode();
+    await refreshDraftFromElsewhere();
     paintSide();
     paintSpendBanner();
     paintPauseBanner();
@@ -2420,6 +2628,7 @@ setInterval(pollStudio, 3000);
 let notifyStarted = false;
 async function load() {
   studio = await api("/v1/studio");
+  paintSendMode();
   paintSide();
   paintSpendBanner();
   paintPauseBanner();

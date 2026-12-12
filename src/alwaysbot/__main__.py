@@ -224,6 +224,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     for project_id, root_id in kick_room_waiting:
         kick_room(project_id, [root_id])
 
+    def offline_now(body: dict) -> bool:
+        return bool(body.get("offline")) or not offline.state()["online"]
+
+    def offline_message(text: str, chat_id: str, thread: str) -> tuple[int, dict]:
+        """A message sent while there is no network, handled according to the offline mode."""
+        mode = offline.state()["mode"]
+        if mode == "ask":
+            offline.enqueue(text, thread)
+            return 200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."}
+        local_reply = bot.reply_local(text, studio.bot_brief(chat_id), studio.history(chat_id), agent_id=studio.bot_of_chat(chat_id))
+        offline.enqueue(text, thread, local_reply)
+        if chat_id:
+            studio.add_message(chat_id, "user", text)
+            studio.add_message(chat_id, "assistant", local_reply, getattr(local_reply, "model", ""))
+        return 200, {"status": mode, "reply": local_reply, "model": getattr(local_reply, "model", "")}
+
     def _project_exists(project_id: str, actor: str = "") -> bool:
         return any(item["id"] == project_id for item in studio.view(actor)["projects"])
 
@@ -272,7 +288,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms")
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
-            "/v1/items/star", "/v1/projects/marker",
+            "/v1/items/star", "/v1/projects/marker", "/v1/send-mode",
+            "/v1/chats/draft", "/v1/chats/draft/delete", "/v1/chats/draft/send",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
             "/v1/rooms", "/v1/rooms/read",
         )
@@ -887,6 +904,60 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     studio.mark_read(str(body.get("id") or ""))
                     self._send(200, {"ok": True})
+                    return
+                if path == "/v1/send-mode":
+                    # Brouillon avant envoi, ou envoi direct : this person's choice, kept on the server.
+                    try:
+                        mode = studio.set_send_mode(me, str(body.get("mode") or ""))
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"send_mode": mode})
+                    return
+                if path in ("/v1/chats/draft", "/v1/chats/draft/delete"):
+                    chat_id = str(body.get("id") or "")
+                    if not studio.can_access_chat(chat_id, me):
+                        self._send(403, {"error": "Cette discussion n'est pas accessible."})
+                        return
+                    try:
+                        if path.endswith("/delete"):
+                            studio.take_draft(chat_id)
+                            chat = studio.chat_view(chat_id)
+                        else:
+                            chat = studio.set_draft(chat_id, str(body.get("text") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"chat": chat})
+                    return
+                if path == "/v1/chats/draft/send":
+                    # Envoyer a draft: it becomes a real message of this discussion, answered like any other.
+                    chat_id = str(body.get("id") or "")
+                    if not studio.can_access_chat(chat_id, me):
+                        self._send(403, {"error": "Cette discussion n'est pas accessible."})
+                        return
+                    try:
+                        text = studio.take_draft(chat_id).strip()
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    if not text:
+                        self._send(400, {"error": "Il n'y a pas de brouillon dans cette discussion."})
+                        return
+                    if not offline_now(body):
+                        studio.enqueue(chat_id, text)
+                        kick(chat_id)
+                        self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id), "offline": offline.state()})
+                        return
+                    # No network: the draft gets the same offline handling as a normal message,
+                    # and the draft stays if that handling fails.
+                    try:
+                        status, payload = offline_message(text, chat_id, chat_id)
+                    except Exception:
+                        studio.restore_draft(chat_id, text)
+                        raise
+                    payload["chat"] = studio.chat_view(chat_id)
+                    self._send(status, payload)
                     return
                 if path == "/v1/chat":
                     text = str(body.get("message") or "").strip()

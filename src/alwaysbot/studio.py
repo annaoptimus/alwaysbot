@@ -133,6 +133,7 @@ class Studio:
             chat.setdefault("starred", False)
             chat.setdefault("member", OWNER)
             chat.setdefault("muted", False)
+        data.setdefault("send_modes", {})
         return data
 
     def _write(self, data: dict) -> None:
@@ -712,6 +713,7 @@ class Studio:
                     and chat.get("bot_id") == bot_id
                     and (chat.get("project_id") or "") == (project_id or "")
                     and not chat.get("messages")
+                    and not chat.get("draft")
                 ):
                     return chat
             chat = {
@@ -938,6 +940,70 @@ class Studio:
                 if pending or chat.get("queue"):
                     states[chat["id"]] = {"state": chat.get("queue") or "", "pending": pending}
             return states
+
+    # ---- Brouillon avant envoi, ou envoi direct, au choix ----------------
+
+    def send_mode(self, actor: str = OWNER) -> str:
+        """This person's choice: "direct" (sent right away) or "draft" (kept as a draft first)."""
+        modes = self._read().get("send_modes") or {}
+        mode = modes.get(self.identity(actor))
+        return mode if mode in ("direct", "draft") else "direct"
+
+    def set_send_mode(self, actor: str, mode: str) -> str:
+        mode = str(mode or "").strip().lower()
+        if mode not in ("direct", "draft"):
+            raise ValueError("Choisis « Envoi direct » ou « Brouillon avant envoi ».")
+        with self.lock:
+            data = self._read()
+            data["send_modes"][self.identity(actor)] = mode
+            self._write(data)
+        return mode
+
+    def _draft_chat(self, data: dict, chat_id: str) -> dict:
+        for chat in data["chats"]:
+            if chat["id"] == chat_id:
+                return chat
+        raise LookupError("Cette discussion n'existe plus.")
+
+    def set_draft(self, chat_id: str, text: str) -> dict:
+        """Keep the text as this discussion's draft. Nothing is sent to the bot.
+        Empty text removes the draft."""
+        text = str(text or "").strip()
+        with self.lock:
+            data = self._read()
+            chat = self._draft_chat(data, chat_id)
+            if text:
+                chat["draft"] = text
+                chat["draft_at"] = int(time.time())
+            else:
+                chat.pop("draft", None)
+                chat.pop("draft_at", None)
+            self._write(data)
+            return self._public(chat)
+
+    def take_draft(self, chat_id: str) -> str:
+        """Remove this discussion's draft and return its text ("" when there is none)."""
+        with self.lock:
+            data = self._read()
+            chat = self._draft_chat(data, chat_id)
+            text = str(chat.pop("draft", "") or "")
+            chat.pop("draft_at", None)
+            if text:
+                self._write(data)
+            return text
+
+    def restore_draft(self, chat_id: str, text: str) -> None:
+        """Put a draft back when sending it failed, unless a newer draft was written meanwhile."""
+        with self.lock:
+            data = self._read()
+            try:
+                chat = self._draft_chat(data, chat_id)
+            except LookupError:
+                return
+            if text and not chat.get("draft"):
+                chat["draft"] = text
+                chat["draft_at"] = int(time.time())
+                self._write(data)
 
     def mark_read(self, chat_id: str) -> None:
         with self.lock:
@@ -1494,6 +1560,7 @@ class Studio:
                 "muted": bool(chat.get("muted")),
                 "pinned": bool(chat.get("pinned")),
                 "starred": bool(chat.get("starred")),
+                "draft": bool(chat.get("draft")),
             }
             for chat in chats
         ]
@@ -1564,4 +1631,5 @@ class Studio:
             "replies": replies,
             "room_unread": room_unread,
             "badge": badge,
+            "send_mode": (data.get("send_modes") or {}).get(actor) if (data.get("send_modes") or {}).get(actor) in ("direct", "draft") else "direct",
         }
