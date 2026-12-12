@@ -140,6 +140,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/studio":
                 self._send(200, studio.view())
                 return
+            if path == "/v1/search":
+                query = (parse_qs(query).get("q") or [""])[0]
+                self._send(200, {"query": query, "results": studio.search(query)})
+                return
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
                 return

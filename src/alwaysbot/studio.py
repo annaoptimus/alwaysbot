@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+import unicodedata
 from pathlib import Path
 
 COLORS = ["#7c5cff", "#3dd68c", "#5aa7ff", "#f5c542", "#ff8a3d", "#f25c8a", "#e85d4c", "#d0d0d0"]
@@ -16,6 +17,40 @@ SEED = [
     ("Trading", "Marchés", "#f5c542"),
     ("Hacker", "Code", "#ff8a3d"),
 ]
+
+
+def _fold(text: str) -> tuple[str, list[int]]:
+    """Lowercase without accents, keeping for each folded char the index in the original text."""
+    folded: list[str] = []
+    origin: list[int] = []
+    for index, char in enumerate(text):
+        for piece in unicodedata.normalize("NFKD", char):
+            if unicodedata.combining(piece):
+                continue
+            for low in piece.lower():
+                folded.append(low)
+                origin.append(index)
+    return "".join(folded), origin
+
+
+def _flat(text: str) -> str:
+    """One line, same length, so positions found in the text still point at the same characters."""
+    return "".join(" " if char in "\r\n\t" else char for char in text)
+
+
+def _snippet(text: str, start: int, end: int, width: int = 44) -> dict:
+    text = _flat(text)
+    left = max(0, start - width)
+    right = min(len(text), end + width)
+    while left > 0 and text[left - 1] != " " and start - left < width + 12:
+        left -= 1
+    while right < len(text) and text[right] != " " and right - end < width + 12:
+        right += 1
+    return {
+        "before": ("… " if left > 0 else "") + text[left:start].lstrip() if left > 0 else text[left:start],
+        "match": text[start:end],
+        "after": text[end:right].rstrip() + (" …" if right < len(text) else ""),
+    }
 
 
 class Studio:
@@ -187,6 +222,61 @@ class Studio:
             if chat["id"] == chat_id:
                 chat["unread"] = True
         self._write(data)
+
+    def search(self, query: str, limit: int = 40) -> list[dict]:
+        """Find bots, projects and discussions by name, title, or the text of the messages."""
+        needle = _fold(" ".join(query.split()))[0]
+        if not needle:
+            return []
+        data = self._read()
+        bots = {bot["id"]: bot for bot in data["bots"]}
+        projects = {project["id"]: project for project in data["projects"]}
+        results: list[dict] = []
+        for bot in sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0))):
+            if needle in _fold(bot["name"])[0] or needle in _fold(bot.get("role", ""))[0]:
+                results.append({"kind": "bot", "id": bot["id"], "name": bot["name"], "role": bot.get("role", "")})
+        for project in sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0))):
+            if needle in _fold(project["name"])[0]:
+                results.append({"kind": "project", "id": project["id"], "name": project["name"]})
+        chats: list[dict] = []
+        for chat in sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True):
+            title = chat.get("title") or ""
+            hit: dict | None = None
+            count = 0
+            folded_title = _fold(title)[0]
+            if needle in folded_title:
+                hit = {"where": "title"}
+            for index, message in enumerate(chat.get("messages", [])):
+                text = str(message.get("text") or "")
+                folded, origin = _fold(text)
+                found = folded.count(needle)
+                if not found:
+                    continue
+                count += found
+                if hit is None or hit.get("where") == "title" and "snippet" not in hit:
+                    position = folded.find(needle)
+                    start = origin[position]
+                    end = origin[position + len(needle) - 1] + 1
+                    hit = {"where": "text", "message": index, "role": message.get("role", ""), "snippet": _snippet(text, start, end)}
+            if hit is None:
+                continue
+            bot = bots.get(chat.get("bot_id", ""))
+            project = projects.get(chat.get("project_id", ""))
+            chats.append({
+                "kind": "chat",
+                "id": chat["id"],
+                "bot_id": chat.get("bot_id", ""),
+                "project_id": chat.get("project_id", ""),
+                "title": title,
+                "updated_at": chat["updated_at"],
+                "unread": bool(chat.get("unread")),
+                "bot_name": bot["name"] if bot else "",
+                "project_name": project["name"] if project else "",
+                "count": count,
+                **hit,
+            })
+        results.extend(chats[:limit])
+        return results
 
     def view(self) -> dict:
         data = self._read()
