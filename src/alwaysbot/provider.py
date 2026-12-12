@@ -60,4 +60,6 @@ def complete(targets: list[dict], messages: list[dict], tools=None, post=post_ch
             return message, target
         except ProviderError as exc:
             errors.append(str(exc))
+    if errors and all("missing API key" in item for item in errors):
+        raise ProviderError("Les clés MiniMax et DeepSeek ne sont pas dans le fichier .env. Ajoute-les, puis relance.")
     raise ProviderError("all providers failed: " + " | ".join(errors))

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>AlwaysBot</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f5f5f5; font-family: "Segoe UI", system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  #login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+  #login form { width: min(400px, 100%); display: grid; gap: 12px; }
+  h1 { font-weight: 500; font-size: 28px; margin: 0; }
+  .muted { color: #a3a3a3; margin: 0; line-height: 1.4; }
+  input { width: 100%; background: #171717; border: 1px solid #2a2a2a; border-radius: 12px; padding: 14px 16px; font-size: 16px; }
+  input:focus { outline: 1px solid #f5f5f5; }
+  .primary { background: #f5f5f5; color: #000; border: 0; border-radius: 999px; padding: 12px 16px; font-size: 16px; }
+  #error { color: #f0b4b4; min-height: 1.2em; margin: 0; }
+  #app { display: none; height: 100dvh; }
+  #app.on { display: flex; }
+  aside { width: 280px; background: #0a0a0a; border-right: 1px solid #222; display: flex; flex-direction: column; }
+  .side-top, .side-bottom { padding: 12px; }
+  .side-top { display: flex; gap: 8px; }
+  .ghost { background: transparent; border: 1px solid #2a2a2a; border-radius: 999px; padding: 10px 14px; }
+  #chats { overflow: auto; flex: 1; padding: 4px; }
+  .chat { width: 100%; text-align: left; background: transparent; border: 0; border-radius: 10px; padding: 12px; color: #ddd; }
+  .chat.on { background: #1a1a1a; }
+  .side-bottom { border-top: 1px solid #222; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+  #menu { display: none; background: transparent; border: 0; font-size: 22px; padding: 8px; }
+  #log { flex: 1; overflow: auto; padding: 12px 16px 8px; }
+  .empty { min-height: 100%; display: grid; place-items: center; text-align: center; padding: 24px; }
+  .bubble { max-width: 720px; margin: 0 auto 16px; line-height: 1.5; white-space: pre-wrap; }
+  .bubble.user { background: #1f1f1f; border-radius: 18px; padding: 12px 16px; width: fit-content; margin-left: auto; }
+  form#composer { display: flex; gap: 8px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); max-width: 760px; width: 100%; margin: 0 auto; }
+  form#composer input { border-radius: 24px; }
+  #send { width: 44px; height: 44px; border: 0; border-radius: 50%; background: #f5f5f5; color: #000; flex: none; }
+  #options { display: none; position: fixed; inset: auto 12px 72px auto; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 8px; width: min(320px, calc(100% - 24px)); }
+  #options.on { display: grid; }
+  #options button { text-align: left; background: transparent; border: 0; border-radius: 10px; padding: 12px; }
+  #options button.on { background: #222; }
+  #shade { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); }
+  @media (max-width: 800px) {
+    aside { position: fixed; inset: 0 auto 0 0; z-index: 2; transform: translateX(-105%); transition: transform .2s ease; }
+    aside.on { transform: none; }
+    #shade.on { display: block; z-index: 1; }
+    #menu { display: block; }
+  }
+</style>
+</head>
+<body>
+<section id="login">
+  <form id="login-form">
+    <h1>AlwaysBot</h1>
+    <p class="muted">Connecte-toi. Pour l'instant, seul le compte de développement est ouvert.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Email" value="annaoptimusgg@gmail.com">
+    <input id="password" type="password" autocomplete="current-password" placeholder="Mot de passe">
+    <p class="muted">La première fois, ce mot de passe est enregistré sur cet ordinateur.</p>
+    <p id="error"></p>
+    <button class="primary" type="submit">Continuer</button>
+  </form>
+</section>
+<div id="shade"></div>
+<div id="app">
+  <aside id="drawer">
+    <div class="side-top">
+      <button class="ghost" id="new" type="button">Nouvelle discussion</button>
+    </div>
+    <div id="chats"></div>
+    <div class="side-bottom">
+      <span id="who"></span>
+      <button class="ghost" id="open-options" type="button">Options</button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" type="button" aria-label="Discussions">☰</button>
+      <strong>AlwaysBot</strong>
+    </header>
+    <div id="log"></div>
+    <form id="composer">
+      <input id="message" placeholder="Écris à AlwaysBot" autocomplete="off">
+      <button id="send" type="submit" aria-label="Envoyer">↑</button>
+    </form>
+  </main>
+</div>
+<div id="options"></div>
+<script>
+const login = document.getElementById("login");
+const app = document.getElementById("app");
+const log = document.getElementById("log");
+const drawer = document.getElementById("drawer");
+const shade = document.getElementById("shade");
+let mode = localStorage.getItem("ab-mode") || "improve";
+let thread = localStorage.getItem("ab-thread") || "principal";
+const modeText = {
+  ask: "Demander avant d'envoyer",
+  local: "Répondre sur cet appareil",
+  improve: "Répondre ici, améliorer au retour"
+};
+
+async function api(url, body) {
+  const res = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : undefined);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== "/v1/login") { showLogin(); throw new Error("auth"); }
+  return data;
+}
+function showLogin() {
+  app.className = "";
+  login.style.display = "grid";
+}
+function showApp(email) {
+  login.style.display = "none";
+  app.className = "on";
+  document.getElementById("who").textContent = email;
+  refresh();
+}
+function closeDrawer() { drawer.classList.remove("on"); shade.classList.remove("on"); }
+function addLine(role, text) {
+  const empty = document.querySelector(".empty");
+  if (empty) empty.remove();
+  const div = document.createElement("div");
+  div.className = "bubble" + (role === "user" ? " user" : "");
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function showEmpty() {
+  log.innerHTML = '<div class="empty"><div><h1>AlwaysBot</h1><p class="muted">Une discussion. Le reste viendra après.</p></div></div>';
+}
+async function refresh() {
+  const inbox = await api("/v1/inbox");
+  const items = inbox.items || [];
+  document.getElementById("chats").innerHTML = items.map((item) =>
+    '<button class="chat' + (item.id === thread ? " on" : "") + '" data-id="' + item.id + '">' + (item.preview || item.title) + '</button>'
+  ).join("") || '<p class="muted" style="padding:12px">Aucune discussion.</p>';
+  document.querySelectorAll(".chat").forEach((button) => {
+    button.onclick = () => {
+      thread = button.dataset.id;
+      localStorage.setItem("ab-thread", thread);
+      closeDrawer();
+      refresh();
+    };
+  });
+}
+document.getElementById("login-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const data = await api("/v1/login", {
+    email: document.getElementById("email").value,
+    password: document.getElementById("password").value
+  });
+  document.getElementById("error").textContent = data.error || "";
+  if (data.email) showApp(data.email);
+};
+document.getElementById("new").onclick = () => {
+  thread = "d" + Date.now();
+  localStorage.setItem("ab-thread", thread);
+  showEmpty();
+  closeDrawer();
+};
+document.getElementById("menu").onclick = () => { drawer.classList.add("on"); shade.classList.add("on"); };
+shade.onclick = closeDrawer;
+document.getElementById("composer").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("message");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addLine("user", text);
+  const data = await api("/v1/chat", {message: text, thread, offline: !navigator.onLine});
+  addLine("assistant", data.reply || data.error || "");
+  refresh();
+};
+function paintOptions() {
+  const box = document.getElementById("options");
+  box.innerHTML = Object.keys(modeText).map((key) =>
+    '<button type="button" data-mode="' + key + '" class="' + (key === mode ? "on" : "") + '">' + modeText[key] + '</button>'
+  ).join("") + '<button type="button" id="logout">Se déconnecter</button>';
+  box.querySelectorAll("[data-mode]").forEach((button) => {
+    button.onclick = async () => {
+      mode = button.dataset.mode;
+      localStorage.setItem("ab-mode", mode);
+      await api("/v1/offline/mode", {mode});
+      box.classList.remove("on");
+    };
+  });
+  document.getElementById("logout").onclick = async () => {
+    await api("/v1/logout", {});
+    showLogin();
+  };
+}
+document.getElementById("open-options").onclick = () => {
+  const box = document.getElementById("options");
+  paintOptions();
+  box.classList.toggle("on");
+};
+showEmpty();
+api("/v1/me").then((data) => { if (data.email) showApp(data.email); else showLogin(); }).catch(() => showLogin());
+</script>
+</body>
+</html>
