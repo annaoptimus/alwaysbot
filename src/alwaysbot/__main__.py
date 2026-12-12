@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from alwaysbot.auth import Gate, identity_email
+from alwaysbot.backup import BackupError, auto_enabled, backup_now, default_dest, list_backups, maybe_regular, restore
 from alwaysbot.bot import Bot
 from alwaysbot.config import load_env_file
 from alwaysbot.connectors import (
@@ -375,6 +376,20 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
     threading.Thread(target=watch_bots, daemon=True).start()
 
+    backup_dest = default_dest()
+
+    def backup_scheduler() -> None:
+        """Once a day, if the data changed. A temp home (the tests) does not start this."""
+        while True:
+            try:
+                maybe_regular(bot.home, backup_dest)
+            except Exception:
+                pass
+            time.sleep(15 * 60)
+
+    if auto_enabled(bot.home):
+        threading.Thread(target=backup_scheduler, daemon=True).start()
+
     def credential(name: str) -> str:
         """A secret the server may use. The value comes from the vault, then from the environment."""
         found = bot.vault.get(name)
@@ -661,6 +676,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/vault":
                 self._send(200, {"secrets": bot.vault.public_list()})
+                return
+            if path == "/v1/backups":
+                self._send(200, {"backups": list_backups(backup_dest), "every": "une fois par jour"})
                 return
             if path == "/v1/hosts":
                 self._send(200, pool.view())
@@ -1209,6 +1227,28 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": str(exc)})
                         return
                     self._send(200, {"ok": True, "secrets": bot.vault.public_list()})
+                    return
+                if path == "/v1/backups":
+                    try:
+                        made = backup_now(bot.home, backup_dest)
+                    except BackupError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    except OSError:
+                        self._send(400, {"error": "La sauvegarde n'a pas pu être écrite."})
+                        return
+                    self._send(200, {"ok": True, "backup": made, "backups": list_backups(backup_dest)})
+                    return
+                if path == "/v1/backups/restore":
+                    try:
+                        result = restore(bot.home, backup_dest, str(body.get("id") or ""))
+                    except BackupError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    except OSError:
+                        self._send(400, {"error": "La restauration n'a pas abouti. Les données n'ont pas été mélangées."})
+                        return
+                    self._send(200, result)
                     return
                 if path == "/v1/vault/delete":
                     name = " ".join(str(body.get("name") or "").split())

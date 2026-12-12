@@ -7,6 +7,8 @@ import json
 import secrets
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 
 class Gate:
     def __init__(self, users_path: Path, secret_path: Path):
@@ -31,8 +33,9 @@ class Gate:
         return json.loads(self.secret_path.read_text(encoding="utf-8"))
 
     def _save(self, data: dict) -> None:
-        self.secret_path.parent.mkdir(parents=True, exist_ok=True)
-        self.secret_path.write_text(json.dumps(data), encoding="utf-8")
+        with hold(self.secret_path):
+            self.secret_path.parent.mkdir(parents=True, exist_ok=True)
+            self.secret_path.write_text(json.dumps(data), encoding="utf-8")
 
     def login(self, email: str, password: str) -> tuple[str | None, str]:
         user = self.find(email)

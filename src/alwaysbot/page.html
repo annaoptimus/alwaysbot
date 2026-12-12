@@ -178,6 +178,7 @@
   .machine .meta-line { color: #9a9a9a; font-size: 13px; overflow-wrap: anywhere; }
   .machine-self { color: #9a9a9a; font-size: 12px; border: 1px solid #2c2c2c; border-radius: 999px; padding: 1px 8px; }
   #composer { display: flex; gap: 8px; align-items: center; width: min(760px, calc(100% - 24px)); margin: 0 auto 12px; background: #161616; border-radius: 26px; padding: 6px 8px 6px 14px; }
+  #composer[hidden] { display: none; }
   #composer input { flex: 1; background: transparent; border: 0; font-size: 16px; padding: 10px 0; }
   #composer input:focus { outline: none; }
   #send { width: 36px; height: 36px; border: 0; border-radius: 50%; background: #f3f3f3; color: #000; }
@@ -639,6 +640,36 @@
     .vault .row { flex-wrap: wrap; align-items: flex-start; }
     .vault .row .grow { white-space: normal; overflow-wrap: anywhere; }
   }
+  .backups { max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
+  .backups p { margin: 0; line-height: 1.45; }
+  .backups .now { border: 0; border-radius: 999px; background: #f3f3f3; color: #111; padding: 10px 16px; min-height: 44px; justify-self: start; }
+  .backups .now:disabled, .backups .bk-restore:disabled { background: #555; color: #bbb; }
+  .bk { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; }
+  .bk .grow { min-width: 0; display: grid; gap: 4px; }
+  .bk b { font-weight: 560; overflow-wrap: anywhere; }
+  .bk .meta { color: #9a9a9a; font-size: 13px; }
+  .bk .kind { font-size: 12px; border-radius: 999px; padding: 4px 8px; background: #222; color: #e8e8e8; white-space: nowrap; flex: none; }
+  .bk .kind.safety { background: #243028; color: #b7e0c2; }
+  .bk .kind.bad { background: #3a2424; color: #ffb3a6; }
+  .bk-restore { border: 0; background: #222; color: #eee; border-radius: 999px; padding: 8px 14px; min-height: 44px; flex: none; }
+  .bk-restore:hover { background: #303030; }
+  #backup-confirm { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 8; place-items: center; padding: 16px; }
+  #backup-confirm.on { display: grid; }
+  #backup-confirm form { width: min(460px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #backup-confirm h1 { font-size: 18px; margin: 0; }
+  #backup-confirm p { margin: 0; line-height: 1.45; }
+  #backup-confirm .hint { color: #9a9a9a; font-size: 13px; }
+  #backup-confirm-error { color: #ff8a8a; font-size: 14px; }
+  #backup-confirm-error:empty { display: none; }
+  @media (max-width: 560px) {
+    .backups .now, .bk-restore { width: 100%; }
+    .bk { flex-wrap: wrap; align-items: flex-start; }
+    .bk .kind { order: -1; }
+    #backup-confirm { padding: 0; align-items: end; }
+    #backup-confirm form { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    #backup-confirm .actions { flex-direction: column-reverse; }
+    #backup-confirm .actions button { width: 100%; min-height: 44px; }
+  }
 </style>
 </head>
 <body>
@@ -732,6 +763,18 @@
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="backup-confirm">
+  <form id="backup-confirm-form">
+    <h1>Restaurer cette sauvegarde ?</h1>
+    <p id="backup-confirm-text"></p>
+    <p class="hint">Les discussions, les bots, les projets, la mémoire, les fichiers et les routines actuels seront remplacés. Une sauvegarde de sécurité de l’état actuel sera faite juste avant, pour pouvoir revenir en arrière.</p>
+    <p id="backup-confirm-error"></p>
+    <div class="actions">
+      <button type="button" id="backup-cancel">Annuler</button>
+      <button class="primary" type="submit" id="backup-go">Restaurer</button>
+    </div>
+  </form>
+</div>
 <div id="share">
   <div id="share-box" role="dialog" aria-label="Membres du projet"></div>
 </div>
@@ -1587,6 +1630,7 @@ function paintSide() {
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
     (isOwner() ? '<button class="new" id="open-vault" type="button">Coffre</button>' : '') +
+    (isOwner() ? '<button class="new" id="open-backups" type="button">Sauvegardes</button>' : '') +
     (isOwner() ? '<button class="new" id="open-machines" type="button">Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
@@ -1639,6 +1683,7 @@ function bindSide() {
   bind("#open-library", "onclick", () => () => showLibrary());
   bind("#open-connectors", "onclick", () => () => showConnectors());
   bind("#open-vault", "onclick", () => () => showVault());
+  bind("#open-backups", "onclick", () => () => showBackups());
   bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
   bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
@@ -1833,6 +1878,112 @@ async function showVault() {
     };
   });
 }
+let backupChosen = "";
+let backupsBusy = false;
+function closeBackupConfirm() {
+  backupChosen = "";
+  const box = document.getElementById("backup-confirm");
+  if (!box) return;
+  box.className = "";
+  const error = document.getElementById("backup-confirm-error");
+  if (error) error.textContent = "";
+  const go = document.getElementById("backup-go");
+  if (go) go.disabled = false;
+}
+function askRestore(item) {
+  if (!item || !item.ok || backupsBusy) return;
+  backupChosen = item.id;
+  document.getElementById("backup-confirm-text").textContent =
+    "La sauvegarde du " + item.when + " (" + item.kind_label + ", " + item.size + ") remplacera les données actuelles.";
+  document.getElementById("backup-confirm-error").textContent = "";
+  document.getElementById("backup-go").disabled = false;
+  document.getElementById("backup-confirm").className = "on";
+  document.getElementById("backup-cancel").focus();
+}
+async function showBackups() {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "backups", id: ""};
+  paintPauseBanner();
+  paintSendMode();
+  document.getElementById("title").textContent = "Sauvegardes";
+  const data = await api("/v1/backups");
+  if (view.kind !== "backups") return;
+  if (data.error) {
+    log.innerHTML = '<div class="empty"><div><h1>Sauvegardes</h1><p class="muted">' + escapeHtml(data.error) + '</p></div></div>';
+    return;
+  }
+  const items = data.backups || [];
+  const rows = items.map((item) => {
+    const kindClass = !item.ok ? "bad" : (item.kind === "safety" ? "safety" : "");
+    const meta = item.ok
+      ? escapeHtml(item.size)
+      : "Incomplète ou abîmée · restauration refusée";
+    return '<div class="bk" data-backup="' + escapeHtml(item.id) + '">' +
+      '<span class="kind ' + kindClass + '">' + escapeHtml(item.ok ? item.kind_label : "Refusée") + '</span>' +
+      '<span class="grow"><b>' + escapeHtml(item.when || item.id) + '</b><span class="meta">' + meta + '</span></span>' +
+      (item.ok ? '<button type="button" class="bk-restore" data-backup-restore="' + escapeHtml(item.id) + '">Restaurer</button>' : '') +
+      '</div>';
+  }).join("");
+  log.innerHTML = '<div class="backups">' +
+    '<p class="muted">Une copie automatique est faite une fois par jour, seulement si quelque chose a changé. Les plus anciennes sont effacées pour ne pas remplir le disque. Les secrets restent dans le coffre : aucune sauvegarde ne les contient en clair. Heure de Bruxelles.</p>' +
+    '<button type="button" class="now" id="backup-now"' + (backupsBusy ? " disabled" : "") + '>Sauvegarder maintenant</button>' +
+    (rows || '<p class="muted">Aucune sauvegarde pour l’instant.</p>') +
+    '</div>';
+  document.getElementById("backup-now").onclick = async () => {
+    if (backupsBusy) return;
+    backupsBusy = true;
+    document.getElementById("backup-now").disabled = true;
+    document.getElementById("backup-now").textContent = "Sauvegarde…";
+    let saved = {};
+    try { saved = await api("/v1/backups", {}); }
+    catch (problem) { saved = {error: problem.message === "auth" ? "" : "La sauvegarde n’a pas pu être écrite."}; }
+    backupsBusy = false;
+    if (view.kind !== "backups") return;
+    if (saved.error) { toast(saved.error); showBackups(); return; }
+    toast("Sauvegarde enregistrée.");
+    showBackups();
+  };
+  log.querySelectorAll("[data-backup-restore]").forEach((button) => {
+    button.onclick = () => {
+      const item = items.find((entry) => entry.id === button.dataset.backupRestore);
+      askRestore(item);
+    };
+  });
+}
+document.getElementById("backup-cancel").onclick = () => closeBackupConfirm();
+document.getElementById("backup-confirm").onclick = (event) => {
+  if (event.target.id === "backup-confirm") closeBackupConfirm();
+};
+document.getElementById("backup-confirm").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeBackupConfirm();
+});
+document.getElementById("backup-confirm-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const id = backupChosen;
+  if (!id || backupsBusy) return;
+  backupsBusy = true;
+  const go = document.getElementById("backup-go");
+  go.disabled = true;
+  go.textContent = "Restauration…";
+  let result = {};
+  try { result = await api("/v1/backups/restore", {id}); }
+  catch (problem) { result = {error: problem.message === "auth" ? "" : "La restauration n’a pas abouti."}; }
+  backupsBusy = false;
+  go.textContent = "Restaurer";
+  go.disabled = false;
+  if (result.error) {
+    document.getElementById("backup-confirm-error").textContent = result.error;
+    toast(result.error);
+    return;
+  }
+  closeBackupConfirm();
+  toast("Restauration terminée. Une sauvegarde de sécurité a été créée.");
+  await load();
+  showBackups();
+};
 function machineAgo(seconds) {
   if (seconds === null || seconds === undefined) return "jamais déclarée";
   if (seconds < 60) return "il y a " + seconds + " s";
@@ -2806,8 +2957,9 @@ function leaveRoom() {
     room = null;
     document.getElementById("message").placeholder = "Écris ici";
     hideMentions();
-    setTimeout(paintSendMode, 0);  // the caller sets the new view right after
   }
+  closeBackupConfirm();
+  setTimeout(paintSendMode, 0);  // the caller sets the new view right after
 }
 /* Mention suggestions: typing @ in the room proposes the project's agents. */
 function hideMentions() {
@@ -2972,7 +3124,8 @@ function paintSendMode() {
   const row = document.getElementById("send-mode-row");
   const button = document.getElementById("send-mode");
   const note = document.getElementById("editing-note");
-  row.hidden = view.kind === "room";
+  row.hidden = view.kind === "room" || view.kind === "backups";
+  document.getElementById("composer").hidden = view.kind === "backups";
   const draft = sendMode() === "draft";
   button.className = draft ? "draft" : "";
   button.innerHTML = (draft ? "✎ Brouillon avant envoi" : "Envoi direct") + ' <span class="caret" aria-hidden="true">▾</span>';

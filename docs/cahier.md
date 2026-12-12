@@ -60,7 +60,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Mémoire en graphe, qu'on peut voir.
 - [x] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
 - [x] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
-- [ ] Sauvegarde régulière, et restauration.
+- [x] Sauvegarde régulière, et restauration.
 - [ ] Coffre de photos et fichiers confidentiels : chiffrés dans le coffre, visibles seulement par le propriétaire, jamais en clair dans les sauvegardes ni envoyés au modèle par erreur.
 - [ ] Refonte du design et de l'ergonomie : dépasser Grok et Mausbot en finition visuelle, typographie, espacements, contrastes, animations discrètes, barre latérale, menus et saisie, tout en restant simple, sombre et irréprochable sur téléphone.
 - [ ] Journal : invitations, dépenses, envois.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import secrets
-import threading
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -12,6 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from alwaysbot import skills as skill_catalog
+from alwaysbot.datalock import GatedLock, hold
 from alwaysbot.diagnosis import (
     GAVE_UP,
     INCONSISTENT_AFTER,
@@ -114,7 +114,7 @@ class Studio:
         self.owner_aliases = {member_key(item) for item in owner_aliases if member_key(item)}
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.RLock()
+        self.lock = GatedLock(self.path.parent)
         # Restarts a healthy bot just performed, waiting to be resumed (chats and room threads).
         self._restarts: list[dict] = []
         if not self.path.exists():
@@ -173,9 +173,10 @@ class Studio:
         return data
 
     def _write(self, data: dict) -> None:
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        with hold(self.path):
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
 
     def _next(self, data: dict, prefix: str) -> str:
         data["seq"] += 1

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 
 class Inbox:
     def __init__(self, path: Path):
@@ -17,7 +19,8 @@ class Inbox:
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _write(self, data: dict) -> None:
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with hold(self.path):
+            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _item(self, data: dict, item_id: str) -> dict:
         for item in data["items"]:
@@ -39,6 +42,10 @@ class Inbox:
         return item
 
     def touch(self, item_id: str, preview: str, when: int) -> None:
+        with hold(self.path):
+            self._touch(item_id, preview, when)
+
+    def _touch(self, item_id: str, preview: str, when: int) -> None:
         data = self._read()
         item = self._item(data, item_id)
         item["preview"] = preview
@@ -49,6 +56,10 @@ class Inbox:
         self._write(data)
 
     def set_flag(self, item_id: str, flag: str, value) -> None:
+        with hold(self.path):
+            self._set_flag(item_id, flag, value)
+
+    def _set_flag(self, item_id: str, flag: str, value) -> None:
         if flag not in {"pinned", "starred", "unread", "archived", "muted"}:
             raise ValueError("unknown flag")
         data = self._read()

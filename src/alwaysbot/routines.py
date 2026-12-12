@@ -11,10 +11,11 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
-import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+from alwaysbot.datalock import GatedLock, hold
 
 try:
     from zoneinfo import ZoneInfo
@@ -162,7 +163,7 @@ class Routines:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.RLock()
+        self.lock = GatedLock(self.path.parent)
         if not self.path.exists():
             self._write({"seq": 0, "routines": [], "runs": []})
 
@@ -174,9 +175,10 @@ class Routines:
         return data
 
     def _write(self, data: dict) -> None:
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        with hold(self.path):
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
 
     def _next(self, data: dict, prefix: str) -> str:
         data["seq"] = int(data.get("seq") or 0) + 1

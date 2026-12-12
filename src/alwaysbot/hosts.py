@@ -11,9 +11,10 @@ import json
 import os
 import re
 import socket
-import threading
 import time
 from pathlib import Path
+
+from alwaysbot.datalock import GatedLock, hold
 
 STALE_AFTER = 90.0  # seconds without a declaration before a machine is treated as off
 STALE_REASON = "pas de réponse"
@@ -63,7 +64,7 @@ class Pool:
     def __init__(self, path: Path, stale_after: float | None = None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.RLock()
+        self.lock = GatedLock(self.path.parent)
         if stale_after is None:
             try:
                 stale_after = float(os.environ.get("ALWAYSBOT_MACHINE_STALE", "") or STALE_AFTER)
@@ -83,9 +84,10 @@ class Pool:
         return data
 
     def _write(self, data: dict) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        with hold(self.path):
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self.path)
 
     def add(self, name: str, offers: list[str]) -> dict:
         with self.lock:

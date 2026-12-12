@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from alwaysbot.datalock import hold
 from alwaysbot.workspace import resolve_inside
 
 # Commands may run tests or builds: longer than before, but still bounded.
@@ -337,7 +338,8 @@ def _execute(name: str, args: dict, workspace: Path, memory=None, runner=None) -
             return ("error: old_text appears " + str(count) + " times in " + str(args.get("path"))
                     + " : add more surrounding lines to make it unique, or set replace_all. Nothing was changed.")
         updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
-        path.write_bytes(updated.encode("utf-8"))
+        with hold(path):
+            path.write_bytes(updated.encode("utf-8"))
         done = count if replace_all else 1
         return "edited " + str(args.get("path")) + " (" + str(done) + " remplacement" + ("s" if done > 1 else "") + ")"
     if name == "write_file":
@@ -347,9 +349,10 @@ def _execute(name: str, args: dict, workspace: Path, memory=None, runner=None) -
         if path.is_dir():
             return "error: " + str(args.get("path")) + " is a directory"
         existed = path.exists()
-        path.parent.mkdir(parents=True, exist_ok=True)
         content = args.get("content")
-        path.write_text("" if content is None else str(content), encoding="utf-8")
+        with hold(path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("" if content is None else str(content), encoding="utf-8")
         return ("overwrote " if existed else "wrote ") + str(args.get("path"))
     if name == "run_command":
         command = str(args.get("command") or "").strip()

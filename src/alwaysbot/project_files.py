@@ -9,6 +9,8 @@ import re
 import time
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 MAX_BYTES = 10 * 1024 * 1024
 TEXT_PREVIEW_BYTES = 200 * 1024
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -61,6 +63,10 @@ class ProjectFiles:
             index += 1
 
     def save(self, project_id: str, name: str, data: bytes) -> dict:
+        with hold(self.root):
+            return self._save(project_id, name, data)
+
+    def _save(self, project_id: str, name: str, data: bytes) -> dict:
         if len(data) > MAX_BYTES:
             raise ValueError("Ce fichier dépasse 10 Mo.")
         folder = self.folder(project_id)
@@ -89,7 +95,8 @@ class ProjectFiles:
         return target
 
     def delete(self, project_id: str, name: str) -> None:
-        self.path(project_id, name).unlink()
+        with hold(self.root):
+            self.path(project_id, name).unlink()
 
     def preview(self, project_id: str, name: str) -> dict:
         target = self.path(project_id, name)

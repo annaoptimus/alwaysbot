@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 # Facts, concepts, episodes, people, projects. Anything else is stored as a fact.
 KINDS = ("fact", "concept", "episode", "person", "project")
 
@@ -60,7 +62,8 @@ class Memory:
     def write_stable(self, name: str, text: str) -> None:
         if name not in {"system.md", "tools.md", "long_term.md"}:
             raise ValueError("stable file not allowed")
-        (self.root / name).write_text(text, encoding="utf-8")
+        with hold(self.root):
+            (self.root / name).write_text(text, encoding="utf-8")
 
     def stable_text(self) -> str:
         parts = []
@@ -147,9 +150,10 @@ class Memory:
             "links": graph.get("links") or [],
             "seq": int(graph.get("seq") or 0),
         }
-        tmp = self.graph_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.graph_path)
+        with hold(self.graph_path):
+            tmp = self.graph_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.graph_path)
 
     def graph(self) -> dict:
         raw = self._read_graph()
@@ -214,6 +218,10 @@ class Memory:
         return node_id
 
     def add_node(self, kind: str, text: str) -> str:
+        with hold(self.root):
+            return self._add_node(kind, text)
+
+    def _add_node(self, kind: str, text: str) -> str:
         text = str(text or "").strip()
         if not text:
             return ""
@@ -229,6 +237,10 @@ class Memory:
 
     def ensure_node(self, kind: str, text: str) -> str:
         """Add the node when it is missing. Repeating it does not raise its weight."""
+        with hold(self.root):
+            return self._ensure_node(kind, text)
+
+    def _ensure_node(self, kind: str, text: str) -> str:
         text = str(text or "").strip()
         if not text:
             return ""
@@ -241,6 +253,10 @@ class Memory:
         return node_id
 
     def ensure_nodes(self, items: list[tuple[str, str]]) -> None:
+        with hold(self.root):
+            self._ensure_nodes(items)
+
+    def _ensure_nodes(self, items: list[tuple[str, str]]) -> None:
         graph = self._read_graph()
         changed = False
         for kind, text in items:
@@ -253,6 +269,10 @@ class Memory:
             self._write_graph(graph)
 
     def link(self, source: str, target: str, rel: str) -> bool:
+        with hold(self.root):
+            return self._link(source, target, rel)
+
+    def _link(self, source: str, target: str, rel: str) -> bool:
         graph = self._read_graph()
         if not self._add_link(graph, str(source or ""), str(target or ""), rel):
             # Already there is still a success. A missing node is not.
@@ -265,6 +285,10 @@ class Memory:
         return True
 
     def unlink(self, source: str, target: str, rel: str | None = None) -> bool:
+        with hold(self.root):
+            return self._unlink(source, target, rel)
+
+    def _unlink(self, source: str, target: str, rel: str | None = None) -> bool:
         graph = self._read_graph()
         rel_key = " ".join(str(rel).split())[:40] if rel is not None else None
         kept = []
@@ -281,6 +305,10 @@ class Memory:
         return removed
 
     def remove_node(self, node_id: str) -> bool:
+        with hold(self.root):
+            return self._remove_node(node_id)
+
+    def _remove_node(self, node_id: str) -> bool:
         graph = self._read_graph()
         if not any(node["id"] == node_id for node in graph["nodes"]):
             return False
@@ -290,6 +318,10 @@ class Memory:
         return True
 
     def remove_kind_text(self, kind: str, text: str) -> int:
+        with hold(self.root):
+            return self._remove_kind_text(kind, text)
+
+    def _remove_kind_text(self, kind: str, text: str) -> int:
         graph = self._read_graph()
         key = text_key(text)
         kind = _kind(kind)
@@ -329,8 +361,9 @@ class Memory:
         return [dict(nodes[node_id]) for node_id, _value in ranked[:limit]]
 
     def add_turn(self, role: str, content: str) -> None:
-        with self.turns_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"role": role, "content": content}, ensure_ascii=False) + "\n")
+        with hold(self.root):
+            with self.turns_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"role": role, "content": content}, ensure_ascii=False) + "\n")
 
     def recent_turns(self, limit: int = 20) -> list[dict]:
         if not self.turns_path.exists():

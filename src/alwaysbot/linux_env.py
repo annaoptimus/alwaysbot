@@ -23,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TIMEOUT = 20
 MEMORY_BYTES = 2 * 1024 ** 3  # 2 Go par commande, pour laisser la machine à Megatron
@@ -127,12 +129,13 @@ class LinuxEnvs:
         if not ok:
             return self.status(agent_id)
         folder = self.linux_dir(agent_id)
-        folder.mkdir(parents=True, exist_ok=True)
         note = self.agent_dir(agent_id) / NOTE_NAME
-        if not note.exists():
-            note.write_text(json.dumps({"created": time.time(), "backend": "bubblewrap"}, indent=2), encoding="utf-8")
         env_note = self.agent_dir(agent_id) / "environnement.txt"
-        env_note.write_text(
+        with hold(self.home):
+            folder.mkdir(parents=True, exist_ok=True)
+            if not note.exists():
+                note.write_text(json.dumps({"created": time.time(), "backend": "bubblewrap"}, indent=2), encoding="utf-8")
+            env_note.write_text(
             "Dossier propre à cet agent.\n"
             "Son Linux séparé est dans linux/ : ses commandes y tournent, monté sur /workspace.\n"
             "Il ne voit ni les autres agents, ni Megatron.\n",
@@ -223,7 +226,8 @@ class LinuxEnvs:
         data["commands"] = int(data.get("commands") or 0) + 1
         data["last_command"] = time.time()
         try:
-            note.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            with hold(self.home):
+                note.write_text(json.dumps(data, indent=2), encoding="utf-8")
         except OSError:
             pass
 

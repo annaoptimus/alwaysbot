@@ -20,12 +20,14 @@ import os
 import stat
 import threading
 from pathlib import Path
+
+from alwaysbot.datalock import GatedLock
 from urllib.parse import quote
 
 MASK = "••••••"
 MIN_MASK = 8
 _OPEN: dict[str, "Vault"] = {}
-_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS: dict[str, GatedLock] = {}
 _GUARD = threading.RLock()
 
 
@@ -38,12 +40,12 @@ def _b64d(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + pad)
 
 
-def _lock_for(path: Path) -> threading.RLock:
+def _lock_for(path: Path) -> GatedLock:
     key = str(Path(path).resolve())
     with _GUARD:
         lock = _LOCKS.get(key)
         if lock is None:
-            lock = threading.RLock()
+            lock = GatedLock(Path(path).resolve().parent)
             _LOCKS[key] = lock
         return lock
 

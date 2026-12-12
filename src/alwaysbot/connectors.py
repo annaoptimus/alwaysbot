@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from alwaysbot.datalock import hold
 from alwaysbot.vault import Vault
 
 CATALOG = [
@@ -54,7 +55,8 @@ class Connectors:
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _write(self, data: dict) -> None:
-        self.path.write_text(json.dumps(data), encoding="utf-8")
+        with hold(self.path):
+            self.path.write_text(json.dumps(data), encoding="utf-8")
 
     def _migrate(self) -> None:
         """Move tokens already saved in clear JSON into the vault."""
@@ -88,6 +90,10 @@ class Connectors:
         return listed
 
     def save(self, service: str, fields: dict) -> None:
+        with hold(self.path):
+            self._save(service, fields)
+
+    def _save(self, service: str, fields: dict) -> None:
         if service not in {item["id"] for item in CATALOG if item["ready"]}:
             raise ValueError("Ce connecteur n'est pas encore disponible.")
         data = self._read()
@@ -106,6 +112,10 @@ class Connectors:
         self._write(data)
 
     def disconnect(self, service: str) -> None:
+        with hold(self.path):
+            self._disconnect(service)
+
+    def _disconnect(self, service: str) -> None:
         data = self._read()
         fields = data.pop(service, None)
         self._write(data)

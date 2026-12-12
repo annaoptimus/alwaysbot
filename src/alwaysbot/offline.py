@@ -12,8 +12,9 @@ person who wrote it, so it is shown, sent or dropped in that discussion only.
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
+
+from alwaysbot.datalock import GatedLock, hold
 
 MODES = ("ask", "local", "improve")
 
@@ -28,7 +29,7 @@ class Offline:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.RLock()
+        self.lock = GatedLock(self.path.parent)
         if not self.path.exists():
             self._write({"mode": "improve", "online": True, "items": [], "notices": [], "seq": 0})
 
@@ -42,9 +43,10 @@ class Offline:
         return data
 
     def _write(self, data: dict) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        with hold(self.path):
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
 
     @staticmethod
     def _mode_of(data: dict, actor: str) -> str:

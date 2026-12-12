@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from alwaysbot.datalock import hold
+
 COLUMNS = ["todo", "doing", "done"]
 
 
@@ -19,9 +21,14 @@ class Board:
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _write(self, data: dict) -> None:
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with hold(self.path):
+            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def add(self, title: str, assignee: str = "") -> dict:
+        with hold(self.path):
+            return self._add(title, assignee)
+
+    def _add(self, title: str, assignee: str = "") -> dict:
         data = self._read()
         data["seq"] += 1
         task = {
@@ -36,6 +43,10 @@ class Board:
         return task
 
     def move(self, task_id: str, column: str, actor: str, confirm: bool = False) -> dict:
+        with hold(self.path):
+            return self._move(task_id, column, actor, confirm)
+
+    def _move(self, task_id: str, column: str, actor: str, confirm: bool = False) -> dict:
         if column not in COLUMNS:
             raise ValueError("unknown column")
         data = self._read()
