@@ -23,3 +23,17 @@ class PoolTests(unittest.TestCase):
             pool.set_online("spark", False)
             self.assertIsNone(pool.choose("gpu"))
             self.assertEqual(pool.choose("light")["name"], "pc")
+
+    def test_parallel_sparks_take_one_job_each(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pool = Pool(Path(tmp) / "hosts.json")
+            pool.add("spark-1", ["gpu"])
+            pool.add("spark-2", ["gpu"])
+            first = pool.choose("gpu")["name"]
+            pool.claim(first)
+            second = pool.choose("gpu")["name"]
+            self.assertNotEqual(first, second)
+            pool.claim(second)
+            self.assertIsNone(pool.choose("gpu"))
+            pool.release(first)
+            self.assertEqual(pool.choose("gpu")["name"], first)

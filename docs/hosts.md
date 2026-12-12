@@ -13,7 +13,7 @@ AlwaysBot est un seul projet. Il utilise les ordinateurs qui sont allumés et jo
 - Une tâche légère va sur le PC.
 - Une tâche qui demande le GPU va sur le Spark, s'il est allumé.
 - Un fichier lourd ou une sauvegarde va sur le UGREEN.
-- Si la bonne machine est éteinte, la tâche attend. Elle ne part pas sur une machine qui ne peut pas la faire.
+- On peut en ajouter d'autres. L'année prochaine, plusieurs DGX Spark travailleront en parallèle : une tâche lourde prend un Spark libre, une autre tâche lourde prend le suivant. Quand ils sont tous occupés ou éteints, la tâche attend.
 - On voit qui est en ligne et qui est éteint.
 - Une machine n'est utilisée que si son owner l'a autorisée.
 

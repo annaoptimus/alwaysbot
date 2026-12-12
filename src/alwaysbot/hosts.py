@@ -21,7 +21,7 @@ class Pool:
 
     def add(self, name: str, offers: list[str]) -> dict:
         data = self._read()
-        host = {"name": name, "offers": offers, "online": True}
+        host = {"name": name, "offers": offers, "online": True, "busy": False}
         data["hosts"] = [h for h in data["hosts"] if h["name"] != name]
         data["hosts"].append(host)
         self._write(data)
@@ -36,6 +36,19 @@ class Pool:
 
     def choose(self, need: str) -> dict | None:
         for host in self._read()["hosts"]:
-            if host["online"] and need in host["offers"]:
+            if host["online"] and not host.get("busy") and need in host["offers"]:
                 return host
         return None
+
+    def claim(self, name: str) -> None:
+        self._mark(name, True)
+
+    def release(self, name: str) -> None:
+        self._mark(name, False)
+
+    def _mark(self, name: str, busy: bool) -> None:
+        data = self._read()
+        for host in data["hosts"]:
+            if host["name"] == name:
+                host["busy"] = busy
+        self._write(data)
