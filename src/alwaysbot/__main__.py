@@ -33,7 +33,7 @@ from alwaysbot.offline import Offline
 from alwaysbot.project_files import ProjectFiles
 from alwaysbot.projects import Board
 from alwaysbot.provider import ProviderError
-from alwaysbot.studio import Studio
+from alwaysbot.studio import OWNER, Studio
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")
 
@@ -48,7 +48,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     offline = Offline(bot.home / "offline.json")
     users = Path(__file__).resolve().parents[2] / "configs" / "users.json"
     gate = Gate(users, bot.home / "auth.json")
-    studio = Studio(bot.home / "studio.json")
+    owner_emails = ("annaoptimusgg@gmail.com",) + tuple(
+        item.strip() for item in os.environ.get("ALWAYSBOT_OWNER_EMAILS", "").split(",") if item.strip()
+    )
+    studio = Studio(bot.home / "studio.json", owner_aliases=owner_emails)
     connectors = Connectors(bot.home / "connectors.json")
     project_files = ProjectFiles(bot.home / "projects")
     oauth_pending: dict[str, tuple[str, str]] = {}
@@ -109,8 +112,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     for waiting_chat in studio.release_stale():
         kick(waiting_chat)
 
-    def _project_exists(project_id: str) -> bool:
-        return any(item["id"] == project_id for item in studio.view()["projects"])
+    def _project_exists(project_id: str, actor: str = "") -> bool:
+        return any(item["id"] == project_id for item in studio.view(actor)["projects"])
 
     def _download_name(name: str) -> str:
         import unicodedata
@@ -143,6 +146,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 if part.startswith("alwaysbot="):
                     return part.split("=", 1)[1]
             return ""
+
+        def _me(self) -> str:
+            return studio.identity(gate.email_for(self._token()) or "")
+
+        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files")
+        GUEST_POST = (
+            "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
+            "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
+        )
+
+        def _guest_blocked(self, path: str, allowed: tuple) -> bool:
+            """An invited person only reaches projects they belong to, not the owner's bots, mail or settings."""
+            if self._me() == OWNER or path in allowed:
+                return False
+            self._send(403, {"error": "Réservé au propriétaire."})
+            return True
 
         def _guard(self) -> bool:
             if gate.email_for(self._token()):
@@ -255,12 +274,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if not self._guard():
                 return
+            if self._guest_blocked(path, self.GUEST_GET):
+                return
             if path == "/v1/studio":
-                self._send(200, studio.view())
+                self._send(200, studio.view(self._me()))
                 return
             if path == "/v1/search":
                 query = (parse_qs(query).get("q") or [""])[0]
-                self._send(200, {"query": query, "results": studio.search(query)})
+                self._send(200, {"query": query, "results": studio.search(query, actor=self._me())})
                 return
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
@@ -297,6 +318,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 for part in query.split("&"):
                     if part.startswith("id="):
                         chat_id = unquote(part[3:])
+                if not studio.can_access_chat(chat_id, self._me()):
+                    self._send(404, {"error": "Cette discussion n'est pas accessible."})
+                    return
                 chat = studio.chat_view(chat_id)
                 if chat and chat["queue"]["pending"] and not chat["queue"]["state"]:
                     kick(chat_id)
@@ -314,14 +338,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/library/files":
                 library = []
-                for project in studio.view()["projects"]:
+                for project in studio.view(self._me())["projects"]:
                     library.append({"id": project["id"], "name": project["name"], "icon": project.get("icon") or "▣", "files": project_files.list(project["id"])})
                 self._send(200, {"projects": library})
                 return
             if path == "/v1/projects/files":
                 params = parse_qs(query)
                 project_id = (params.get("project") or [""])[0]
-                if not _project_exists(project_id):
+                if not _project_exists(project_id, self._me()):
                     self._send(404, {"error": "Ce projet n'existe plus."})
                     return
                 self._send(200, {"files": project_files.list(project_id)})
@@ -331,7 +355,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 project_id = (params.get("project") or [""])[0]
                 name = (params.get("name") or [""])[0]
                 try:
-                    if not _project_exists(project_id):
+                    if not _project_exists(project_id, self._me()):
                         raise LookupError("Ce projet n'existe plus.")
                     self._send(200, {"file": project_files.preview(project_id, name)})
                 except (LookupError, ValueError) as exc:
@@ -343,7 +367,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 name = (params.get("name") or [""])[0]
                 inline = (params.get("inline") or [""])[0] == "1"
                 try:
-                    if not _project_exists(project_id):
+                    if not _project_exists(project_id, self._me()):
                         raise LookupError("Ce projet n'existe plus.")
                     target = project_files.path(project_id, name)
                 except (LookupError, ValueError) as exc:
@@ -380,22 +404,74 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if not self._guard():
                 return
+            if self._guest_blocked(path, self.GUEST_POST):
+                return
+            me = self._me()
             try:
                 if path == "/v1/bots":
                     self._send(200, {"bot": studio.add_bot(str(body.get("name") or ""), str(body.get("role") or ""), str(body.get("color") or ""), str(body.get("icon") or ""))})
                     return
                 if path == "/v1/bots/pin":
                     studio.pin_bot(str(body.get("id") or ""), bool(body.get("pinned")))
-                    self._send(200, studio.view())
+                    self._send(200, studio.view(me))
                     return
                 if path == "/v1/projects":
-                    self._send(200, {"project": studio.add_project(str(body.get("name") or ""), str(body.get("icon") or "▣"))})
+                    self._send(200, {"project": studio.add_project(str(body.get("name") or ""), str(body.get("icon") or "▣"), me)})
+                    return
+                if path == "/v1/projects/invite":
+                    try:
+                        member = studio.invite(str(body.get("project") or ""), me, str(body.get("who") or ""))
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"member": member, "studio": studio.view(me)})
+                    return
+                if path == "/v1/projects/members/remove":
+                    try:
+                        studio.remove_member(str(body.get("project") or ""), me, str(body.get("member") or ""))
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"studio": studio.view(me)})
+                    return
+                if path in ("/v1/projects/memory", "/v1/projects/memory/delete"):
+                    try:
+                        if path.endswith("/delete"):
+                            memory = studio.remove_project_memory(str(body.get("project") or ""), me, int(body.get("index")))
+                        else:
+                            memory = studio.add_project_memory(str(body.get("project") or ""), me, str(body.get("text") or ""))
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except (TypeError, ValueError) as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"memory": memory, "studio": studio.view(me)})
                     return
                 if path == "/v1/items/move":
+                    if str(body.get("kind") or "") == "project" and not studio.is_owner(str(body.get("id") or ""), me):
+                        self._send(403, {"error": "Réservé au propriétaire du projet."})
+                        return
                     studio.move(str(body.get("kind") or ""), str(body.get("id") or ""), int(body.get("direction") or -1))
-                    self._send(200, studio.view())
+                    self._send(200, studio.view(me))
                     return
                 if path == "/v1/items/rename":
+                    kind = str(body.get("kind") or "")
+                    item_id = str(body.get("id") or "")
+                    if (kind == "chat" and not studio.can_access_chat(item_id, me)) or (
+                        kind == "project" and not studio.is_owner(item_id, me)
+                    ) or (kind == "bot" and me != OWNER):
+                        self._send(403, {"error": "Tu ne peux pas renommer cet élément."})
+                        return
                     try:
                         item = studio.rename(str(body.get("kind") or ""), str(body.get("id") or ""), str(body.get("name") or ""))
                     except LookupError as exc:
@@ -421,7 +497,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     return
                 if path == "/v1/projects/files":
                     project_id = str(body.get("project") or "")
-                    if not _project_exists(project_id):
+                    if not _project_exists(project_id, self._me()):
                         self._send(404, {"error": "Ce projet n'existe plus."})
                         return
                     try:
@@ -436,7 +512,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     return
                 if path == "/v1/projects/files/delete":
                     project_id = str(body.get("project") or "")
-                    if not _project_exists(project_id):
+                    if not _project_exists(project_id, self._me()):
                         self._send(404, {"error": "Ce projet n'existe plus."})
                         return
                     try:
@@ -447,13 +523,23 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(200, {"ok": True})
                     return
                 if path == "/v1/items/pin":
+                    kind = str(body.get("kind") or "")
+                    item_id = str(body.get("id") or "")
+                    if (kind == "chat" and not studio.can_access_chat(item_id, me)) or (
+                        kind == "project" and not studio.is_owner(item_id, me)
+                    ) or (kind == "bot" and me != OWNER):
+                        self._send(403, {"error": "Tu ne peux pas épingler cet élément."})
+                        return
                     studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
-                    self._send(200, studio.view())
+                    self._send(200, studio.view(me))
                     return
                 if path == "/v1/memory":
                     self._send(200, {"memory": studio.remember(str(body.get("bot_id") or ""), str(body.get("text") or ""))})
                     return
                 if path == "/v1/chats/unread":
+                    if not studio.can_access_chat(str(body.get("id") or ""), me):
+                        self._send(404, {"error": "Cette discussion n'est pas accessible."})
+                        return
                     studio.mark_unread(str(body.get("id") or ""))
                     self._send(200, {"ok": True})
                     return
@@ -483,13 +569,19 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     return
                 if path == "/v1/chats":
                     try:
-                        chat = studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))
+                        chat = studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""), me)
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
                     except LookupError as exc:
                         self._send(404, {"error": str(exc)})
                         return
                     self._send(200, {"chat": chat})
                     return
                 if path == "/v1/chats/read":
+                    if not studio.can_access_chat(str(body.get("id") or ""), me):
+                        self._send(404, {"error": "Cette discussion n'est pas accessible."})
+                        return
                     studio.mark_read(str(body.get("id") or ""))
                     self._send(200, {"ok": True})
                     return
@@ -497,6 +589,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     text = str(body.get("message") or "").strip()
                     if not text:
                         self._send(400, {"error": "message is required"})
+                        return
+                    chat_check = str(body.get("chat_id") or "")
+                    if (chat_check or me != OWNER) and not studio.can_access_chat(chat_check, me):
+                        self._send(403, {"error": "Cette discussion n'est pas accessible."})
                         return
                     thread = str(body.get("thread") or "principal")
                     forced = str(body.get("force_mode") or "")

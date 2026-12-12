@@ -54,8 +54,17 @@ def _snippet(text: str, start: int, end: int, width: int = 44) -> dict:
     }
 
 
+OWNER = "owner"
+
+
+def member_key(raw: str) -> str:
+    """One identity for a name or an email: trimmed, one line, lowercase."""
+    return " ".join(str(raw or "").split()).lower()
+
+
 class Studio:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, owner_aliases: tuple[str, ...] = ()):
+        self.owner_aliases = {member_key(item) for item in owner_aliases if member_key(item)}
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -80,9 +89,13 @@ class Studio:
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
             project.setdefault("order", index)
+            project.setdefault("memory", [])
+            if not project.get("members"):
+                project["members"] = [{"id": OWNER, "name": "Propriétaire", "role": "owner", "status": "actif"}]
         for chat in data["chats"]:
             chat.setdefault("unread", False)
             chat.setdefault("pinned", False)
+            chat.setdefault("member", OWNER)
         return data
 
     def _write(self, data: dict) -> None:
@@ -199,6 +212,17 @@ class Studio:
         memory = [str(m).strip() for m in bot.get("memory") or [] if str(m).strip()]
         if memory:
             parts.append("Ce que tu dois retenir :\n" + "\n".join("- " + m for m in memory))
+        project = next((p for p in data["projects"] if p["id"] == chat.get("project_id")), None)
+        if project:
+            names = ", ".join(m["name"] for m in project["members"])
+            me = self._member(project, chat.get("member") or OWNER)
+            parts.append(
+                "Projet « " + project["name"] + " » : tu travailles avec ses membres (" + names + "). "
+                "Tu parles maintenant avec " + (me["name"] if me else "un membre") + ", dans sa conversation privée : "
+                "ne répète pas ce que les autres membres t'ont dit en privé."
+            )
+            if project["memory"]:
+                parts.append("Mémoire commune du projet :\n" + "\n".join("- " + str(m) for m in project["memory"]))
         return "\n\n".join(parts)
 
     def hide_bot(self, bot_id: str, hidden: bool) -> dict:
@@ -249,15 +273,136 @@ class Studio:
             self._write(data)
             return memory
 
-    def add_project(self, name: str, icon: str = "▣") -> dict:
+    # ---- sharing -------------------------------------------------------
+
+    def identity(self, raw: str) -> str:
+        """The member id of a session: the local owner for the owner's own accounts."""
+        key = member_key(raw)
+        if not key or key == OWNER or key in self.owner_aliases:
+            return OWNER
+        return key
+
+    @staticmethod
+    def _project(data: dict, project_id: str) -> dict:
+        for project in data["projects"]:
+            if project["id"] == project_id:
+                return project
+        raise LookupError("Ce projet n'existe plus.")
+
+    @staticmethod
+    def _member(project: dict, actor: str) -> dict | None:
+        return next((m for m in project["members"] if m["id"] == actor), None)
+
+    def is_member(self, project_id: str, actor: str) -> bool:
+        data = self._read()
+        project = next((p for p in data["projects"] if p["id"] == project_id), None)
+        return bool(project and self._member(project, self.identity(actor)))
+
+    def is_owner(self, project_id: str, actor: str) -> bool:
+        data = self._read()
+        project = next((p for p in data["projects"] if p["id"] == project_id), None)
+        member = self._member(project, self.identity(actor)) if project else None
+        return bool(member and member.get("role") == "owner")
+
+    def can_access_chat(self, chat_id: str, actor: str) -> bool:
+        """A discussion is private: only the person who owns it, and only while a member of its project."""
+        actor = self.identity(actor)
+        data = self._read()
+        chat = next((c for c in data["chats"] if c["id"] == chat_id), None)
+        if chat is None:
+            return False
+        if chat.get("member") != actor:
+            return False
+        if chat.get("project_id"):
+            project = next((p for p in data["projects"] if p["id"] == chat["project_id"]), None)
+            return bool(project and self._member(project, actor))
+        return True
+
+    def invite(self, project_id: str, actor: str, who: str) -> dict:
+        """Record an invitation inside the app. Nothing is sent to the person."""
         with self.lock:
             data = self._read()
-            project = {"id": self._next(data, "p"), "name": name.strip(), "icon": (icon or "▣")[:4], "pinned": False, "order": len(data["projects"])}
+            project = self._project(data, project_id)
+            actor = self.identity(actor)
+            me = self._member(project, actor)
+            if me is None or me.get("role") != "owner":
+                raise PermissionError("Seul le propriétaire du projet peut inviter.")
+            label = " ".join(str(who or "").split())
+            if not label:
+                raise ValueError("Écris un nom ou un email.")
+            if len(label) > 80:
+                raise ValueError("Le nom est trop long : 80 caractères au plus.")
+            key = self.identity(label)
+            if self._member(project, key):
+                raise ValueError("Cette personne est déjà dans le projet.")
+            member = {"id": key, "name": label, "role": "member", "status": "invité", "invited_at": int(time.time())}
+            project["members"].append(member)
+            self._write(data)
+            return member
+
+    def remove_member(self, project_id: str, actor: str, member_id: str) -> None:
+        """Reject an invited person. The owner cannot be removed. Their private chats stay on disk, out of reach."""
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            me = self._member(project, self.identity(actor))
+            if me is None or me.get("role") != "owner":
+                raise PermissionError("Seul le propriétaire du projet peut rejeter quelqu'un.")
+            target = self._member(project, member_id if member_id == OWNER else member_key(member_id))
+            if target is None:
+                raise LookupError("Cette personne n'est pas dans le projet.")
+            if target.get("role") == "owner":
+                raise PermissionError("Le propriétaire du projet ne peut pas être rejeté.")
+            project["members"] = [m for m in project["members"] if m["id"] != target["id"]]
+            self._write(data)
+
+    def add_project_memory(self, project_id: str, actor: str, text: str) -> list[str]:
+        """A fact known by the whole project: every member's bot sees it."""
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            if self._member(project, self.identity(actor)) is None:
+                raise PermissionError("Tu n'es pas membre de ce projet.")
+            clean = " ".join(str(text or "").split())
+            if not clean:
+                raise ValueError("Écris ce que le projet doit retenir.")
+            if len(clean) > 500:
+                raise ValueError("Trop long : 500 caractères au plus.")
+            if clean not in project["memory"]:
+                project["memory"].append(clean)
+            self._write(data)
+            return project["memory"]
+
+    def remove_project_memory(self, project_id: str, actor: str, index: int) -> list[str]:
+        with self.lock:
+            data = self._read()
+            project = self._project(data, project_id)
+            if self._member(project, self.identity(actor)) is None:
+                raise PermissionError("Tu n'es pas membre de ce projet.")
+            if not 0 <= index < len(project["memory"]):
+                raise LookupError("Cette ligne n'existe plus.")
+            project["memory"].pop(index)
+            self._write(data)
+            return project["memory"]
+
+    def add_project(self, name: str, icon: str = "▣", actor: str = OWNER) -> dict:
+        with self.lock:
+            data = self._read()
+            actor = self.identity(actor)
+            project = {
+                "id": self._next(data, "p"),
+                "name": name.strip(),
+                "icon": (icon or "▣")[:4],
+                "pinned": False,
+                "order": len(data["projects"]),
+                "memory": [],
+                "members": [{"id": actor, "name": "Propriétaire" if actor == OWNER else actor, "role": "owner", "status": "actif"}],
+            }
             data["projects"].append(project)
             self._write(data)
             return project
 
-    def open_chat(self, bot_id: str, project_id: str = "") -> dict:
+    def open_chat(self, bot_id: str, project_id: str = "", actor: str = OWNER) -> dict:
         with self.lock:
             """Start a new discussion for this bot. The bot's earlier discussions stay as they are.
 
@@ -267,9 +412,19 @@ class Studio:
             data = self._read()
             if not any(bot["id"] == bot_id for bot in data["bots"]):
                 raise LookupError("Ce bot n'existe plus.")
+            actor = self.identity(actor)
+            if project_id:
+                project = self._project(data, project_id)
+                member = self._member(project, actor)
+                if member is None:
+                    raise PermissionError("Tu n'es pas membre de ce projet.")
+                if member.get("status") != "actif":
+                    member["status"] = "actif"
+                    self._write(data)
             for chat in reversed(data["chats"]):
                 if (
-                    chat.get("bot_id") == bot_id
+                    chat.get("member") == actor
+                    and chat.get("bot_id") == bot_id
                     and (chat.get("project_id") or "") == (project_id or "")
                     and not chat.get("messages")
                 ):
@@ -278,6 +433,7 @@ class Studio:
                 "id": self._next(data, "c"),
                 "bot_id": bot_id,
                 "project_id": project_id,
+                "member": actor,
                 "title": "",
                 "updated_at": int(time.time()),
                 "unread": False,
@@ -497,12 +653,19 @@ class Studio:
                     chat["unread"] = True
             self._write(data)
 
-    def search(self, query: str, limit: int = 40) -> list[dict]:
+    def search(self, query: str, limit: int = 40, actor: str = OWNER) -> list[dict]:
         """Find bots, projects and discussions by name, title, or the text of the messages."""
         needle = _fold(" ".join(query.split()))[0]
         if not needle:
             return []
         data = self._read()
+        actor = self.identity(actor)
+        data["projects"] = [p for p in data["projects"] if self._member(p, actor)]
+        mine = {p["id"] for p in data["projects"]}
+        data["chats"] = [
+            c for c in data["chats"]
+            if c.get("member") == actor and (not c.get("project_id") or c["project_id"] in mine)
+        ]
         bots = {bot["id"]: bot for bot in data["bots"]}
         hidden = {bot["id"] for bot in data["bots"] if bot.get("hidden")}
         projects = {project["id"]: project for project in data["projects"]}
@@ -557,8 +720,17 @@ class Studio:
         results.extend(chats[:limit])
         return results
 
-    def view(self) -> dict:
+    def view(self, actor: str = OWNER) -> dict:
         data = self._read()
+        actor = self.identity(actor)
+        data["projects"] = [p for p in data["projects"] if self._member(p, actor)]
+        mine = {p["id"] for p in data["projects"]}
+        data["chats"] = [
+            c for c in data["chats"]
+            if c.get("member") == actor and (not c.get("project_id") or c["project_id"] in mine)
+        ]
+        visible = {c["id"] for c in data["chats"]}
+        data["notices"] = [n for n in data["notices"] if n.get("chat_id") in visible]
         bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
         chats = sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True)
@@ -570,7 +742,10 @@ class Studio:
         unread = sum(1 for chat in chats if chat.get("unread")) + sum(1 for notice in data["notices"] if notice.get("unread"))
         return {
             "bots": bots,
-            "projects": projects,
+            "projects": [
+                dict(p, mine=self._member(p, actor)["role"]) for p in projects
+            ],
+            "me": actor,
             "chats": light,
             "colors": COLORS,
             "icons": ICONS,

@@ -92,6 +92,20 @@
   #pop button { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 10px 12px; }
   #pop button:hover, #pop button:focus-visible { background: #242424; outline: none; }
   #pop button:disabled { color: #666; }
+  #share { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #share.on { display: grid; }
+  #share-box { width: min(460px, 100%); max-height: 90vh; overflow-y: auto; background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #share-box h1 { font-size: 18px; }
+  #share-box h2 { font-size: 13px; color: #9a9a9a; font-weight: 600; margin: 6px 0 0; text-transform: uppercase; letter-spacing: .04em; }
+  #share-box input { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font-size: 16px; width: 100%; color: inherit; }
+  #share-box input:focus { outline: none; border-color: #666; }
+  .member { display: flex; align-items: center; gap: 10px; background: #1a1a1a; border-radius: 12px; padding: 8px 10px; }
+  .member .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .member .tag { font-size: 12px; color: #9a9a9a; border: 1px solid #333; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  .member button, .share-row button { background: #222; border: 0; border-radius: 999px; padding: 8px 12px; color: inherit; }
+  .share-row { display: flex; gap: 8px; }
+  #share-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #share-error:empty { display: none; }
   #rename { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
   #rename.on { display: grid; }
   #rename form { width: min(420px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
@@ -218,6 +232,9 @@
 </div>
 <div id="pop" role="menu"></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="share">
+  <div id="share-box" role="dialog" aria-label="Membres du projet"></div>
+</div>
 <div id="rename">
   <form id="rename-form">
     <h1 id="rename-title">Renommer</h1>
@@ -325,7 +342,7 @@ document.addEventListener("keydown", (event) => {
   if (pop.className !== "on") return;
   const buttons = Array.from(pop.querySelectorAll("button"));
   const index = buttons.indexOf(document.activeElement);
-  if (event.key === "Escape") { hidePop(); }
+  if (event.key === "Escape") { hidePop(); if (sharing) closeShare(); }
   else if (event.key === "ArrowDown") { event.preventDefault(); buttons[(index + 1) % buttons.length].focus(); }
   else if (event.key === "ArrowUp") { event.preventDefault(); buttons[(index - 1 + buttons.length) % buttons.length].focus(); }
 });
@@ -437,6 +454,70 @@ function openRename(kind, id) {
   document.getElementById("rename").className = "on";
   setTimeout(() => { input.focus(); input.select(); }, 30);
 }
+let sharing = "";
+function memberLabel(member) {
+  return member.role === "owner" ? "Propriétaire" : member.status === "actif" ? "Membre" : "Invité";
+}
+function paintShare(error) {
+  const project = studio.projects.find((item) => item.id === sharing);
+  const box = document.getElementById("share-box");
+  if (!project) { document.getElementById("share").className = ""; return; }
+  const owner = project.mine === "owner";
+  box.innerHTML = '<h1>' + escapeHtml((project.icon || "▣") + " " + project.name) + '</h1>' +
+    '<p class="muted" style="margin:0">Chaque membre a sa propre conversation, que les autres ne voient pas. Le bot connaît la mémoire commune du projet. Une invitation reste dans l’app, rien n’est envoyé.</p>' +
+    '<h2>Membres</h2>' +
+    (project.members || []).map((member) =>
+      '<div class="member"><span class="grow">' + escapeHtml(member.id === studio.me ? member.name + " (moi)" : member.name) + '</span>' +
+      '<span class="tag">' + memberLabel(member) + '</span>' +
+      (owner && member.role !== "owner" ? '<button type="button" data-reject="' + escapeHtml(member.id) + '">Rejeter</button>' : "") + '</div>'
+    ).join("") +
+    (owner ? '<form class="share-row" id="invite-form"><input id="invite-who" placeholder="Nom ou email à inviter" maxlength="80" autocomplete="off" aria-label="Nom ou email à inviter"><button class="primary" type="submit">Inviter</button></form>' : "") +
+    '<p id="share-error">' + escapeHtml(error || "") + '</p>' +
+    '<h2>Mémoire commune du projet</h2>' +
+    ((project.memory || []).length ? project.memory.map((item, index) =>
+      '<div class="member"><span class="grow" style="white-space:normal">' + escapeHtml(item) + '</span><button type="button" data-forget="' + index + '" aria-label="Oublier">✕</button></div>'
+    ).join("") : '<p class="muted" style="margin:0">Rien pour l’instant.</p>') +
+    '<form class="share-row" id="memory-form"><input id="memory-text" placeholder="Ce que le projet doit retenir" maxlength="500" autocomplete="off" aria-label="Ce que le projet doit retenir"><button type="submit">Ajouter</button></form>' +
+    '<div class="actions"><button type="button" id="share-close">Fermer</button></div>';
+  document.getElementById("share-close").onclick = closeShare;
+  const refresh = (data, fallback) => {
+    if (data.error) { paintShare(data.error); return false; }
+    if (data.studio) { studio = data.studio; paintSide(); }
+    paintShare("");
+    return true;
+  };
+  const invite = document.getElementById("invite-form");
+  if (invite) invite.onsubmit = async (event) => {
+    event.preventDefault();
+    const who = document.getElementById("invite-who").value;
+    if (!who.trim()) { paintShare("Écris un nom ou un email."); return; }
+    if (refresh(await api("/v1/projects/invite", {project: sharing, who}))) toast("Invitation enregistrée");
+  };
+  box.querySelectorAll("[data-reject]").forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm("Rejeter cette personne du projet ?")) return;
+      if (refresh(await api("/v1/projects/members/remove", {project: sharing, member: button.dataset.reject}))) toast("Personne rejetée");
+    };
+  });
+  document.getElementById("memory-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const text = document.getElementById("memory-text").value;
+    if (!text.trim()) return;
+    refresh(await api("/v1/projects/memory", {project: sharing, text}));
+  };
+  box.querySelectorAll("[data-forget]").forEach((button) => {
+    button.onclick = async () => { refresh(await api("/v1/projects/memory/delete", {project: sharing, index: Number(button.dataset.forget)})); };
+  });
+}
+function openShare(projectId) {
+  sharing = projectId;
+  paintShare("");
+  document.getElementById("share").className = "on";
+  const input = document.getElementById("invite-who");
+  if (input) setTimeout(() => input.focus(), 30);
+}
+function closeShare() { document.getElementById("share").className = ""; sharing = ""; }
+document.getElementById("share").onclick = (event) => { if (event.target.id === "share") closeShare(); };
 function closeRename() {
   document.getElementById("rename").className = "";
   renaming = null;
@@ -637,10 +718,15 @@ function bindSide() {
     bindMenu(row, (event) => {
       const project = studio.projects.find((item) => item.id === row.dataset.project);
       if (!project) return;
+      const own = project.mine === "owner";
       showPop(event, [
-        {label: "Renommer", run: () => openRename("project", project.id)},
-        {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
-        {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }},
+        ...(own ? [{label: "Inviter", run: () => openShare(project.id)}] : []),
+        {label: "Membres et mémoire", run: () => openShare(project.id)},
+        ...(own ? [
+          {label: "Renommer", run: () => openRename("project", project.id)},
+          {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
+          {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }}
+        ] : []),
         {label: "Fichiers", run: () => showLibrary(project.id)}
       ]);
     });
@@ -1059,7 +1145,7 @@ async function openProject(id) {
   document.getElementById("title").textContent = project ? project.name : "Projet";
   setHeadActions("");
   const chats = studio.chats.filter((chat) => chat.project_id === id && !isBlank(chat));
-  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button></div></div>' +
+  log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button> <button class="ghost" id="share-in-project" type="button">Membres (' + (project && project.members ? project.members.length : 1) + ')</button></div></div>' +
     chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {
     const bot = visibleBots()[0] || studio.bots[0];
@@ -1068,6 +1154,7 @@ async function openProject(id) {
     await openChat(data.chat.id);
   };
   document.getElementById("files-in-project").onclick = () => showLibrary(id);
+  document.getElementById("share-in-project").onclick = () => openShare(id);
   log.querySelectorAll("[data-chat]").forEach((row) => {
     row.onclick = () => openChat(row.dataset.chat);
     bindMenu(row, (event) => {
