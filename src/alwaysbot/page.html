@@ -352,6 +352,37 @@
   #linux-error { margin: 0; color: #ff8a8a; font-size: 14px; }
   #linux-error:empty { display: none; }
   #linux .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  /* Hors ligne : mode choisi, messages gardés, réponses sur l'appareil, améliorations. */
+  #offline-btn { flex: none; border: 1px solid #2c2c2c; background: #141414; color: #cfcfcf; border-radius: 999px; padding: 5px 11px; font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  #offline-btn:hover, #offline-btn:focus-visible { background: #1e1e1e; color: #f0f0f0; outline: none; }
+  #offline-btn .caret { font-size: 10px; opacity: .8; }
+  #net-state { display: none; align-items: center; gap: 8px; margin: 10px 16px 0; padding: 7px 12px; border-radius: 12px; background: #161616; border: 1px solid #2c2c2c; color: #c8c8c8; font-size: 13.5px; line-height: 1.4; }
+  #net-state.on { display: flex; }
+  #net-state .dot-off { width: 8px; height: 8px; border-radius: 50%; background: #f5c542; flex: none; }
+  #offline-banner { display: none; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #14141c; border: 1px solid #3a3458; color: #e4e0f5; font-size: 14px; line-height: 1.4; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+  #offline-banner.on { display: flex; }
+  #offline-banner .offline-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+  #offline-banner .offline-text small { display: block; color: #a9a3c4; font-size: 12.5px; }
+  #offline-banner .offline-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  #offline-banner button { border: 1px solid #3a3a3a; border-radius: 999px; padding: 5px 12px; background: #1c1c1c; color: #eee; font-size: 13px; white-space: nowrap; }
+  #offline-banner button:hover, #offline-banner button:focus-visible { background: #262626; outline: none; }
+  #offline-banner button.send { background: #f3f3f3; border-color: #f3f3f3; color: #000; }
+  #offline-banner button:disabled { opacity: .55; cursor: default; }
+  .bubble.user.held { background: #12101c; border: 1px dashed #5b5286; }
+  .held-note { max-width: 760px; margin: -9px auto 14px; padding-right: 4px; text-align: right; color: #b3a9e0; font-size: 12px; line-height: 1.3; }
+  .device-note { max-width: 760px; margin: -9px auto 14px; padding-left: 2px; color: #8a8a8a; font-size: 12px; line-height: 1.3; }
+  .device-note + .model-used { margin-top: -12px; }
+  .improved { max-width: 760px; margin: -8px auto 14px; padding: 8px 12px; border-radius: 12px; background: #0f1411; border: 1px solid #245c3f; color: #cfe9da; font-size: 13px; line-height: 1.45; }
+  .improved .improved-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  .improved .improved-head span { flex: 1 1 200px; min-width: 0; }
+  .improved button { border: 1px solid #2f5a42; background: transparent; color: #cfe9da; border-radius: 999px; padding: 3px 10px; font-size: 12.5px; white-space: nowrap; }
+  .improved button:hover, .improved button:focus-visible { background: #16241c; outline: none; }
+  .improved dl { margin: 8px 0 0; display: grid; gap: 6px; }
+  .improved dt { color: #8fb8a0; font-size: 12px; }
+  .improved dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #e6e6e6; padding: 6px 8px; border-radius: 8px; background: #0a0d0b; }
+  .improved dd.before { color: #bdbdbd; }
+  .local-kept { max-width: 760px; margin: 0 auto 12px; color: #b3a9e0; font-size: 12.5px; text-align: right; }
+  @media (max-width: 560px) { #offline-banner button { padding: 7px 13px; font-size: 14px; } }
 </style>
 </head>
 <body>
@@ -374,7 +405,7 @@
     </div>
     <div class="filters" id="filters" role="group" aria-label="Filtrer la liste"></div>
     <div class="scroll" id="side"></div>
-    <div class="side-bottom"><span class="avatar" style="background:#3a3a3a">a</span><span id="who"></span><button id="notif-btn" type="button" aria-describedby="notif-note">Notifications</button><p id="notif-note" role="status"></p></div>
+    <div class="side-bottom"><span class="avatar" style="background:#3a3a3a">a</span><span id="who"></span><button id="offline-btn" type="button" aria-haspopup="menu" aria-label="Hors ligne"></button><button id="notif-btn" type="button" aria-describedby="notif-note">Notifications</button><p id="notif-note" role="status"></p></div>
   </aside>
   <main>
     <header>
@@ -385,6 +416,8 @@
     </header>
     <div id="spend-banner" role="status" aria-live="polite"></div>
     <div id="pause-banner" role="status" aria-live="polite"></div>
+    <div id="net-state" role="status" aria-live="polite"><span class="dot-off" aria-hidden="true"></span><span id="net-text"></span></div>
+    <div id="offline-banner" role="status" aria-live="polite"></div>
     <div id="hits">
       <span class="grow" id="hits-label"></span>
       <button id="hits-prev" type="button" aria-label="Résultat précédent">↑</button>
@@ -1588,12 +1621,14 @@ async function openChat(id, query) {
   const bot = botBy(chat.bot_id);
   document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
   log.innerHTML = "";
-  if (!chat.messages.length && !chat.draft) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
+  if (!chat.messages.length && !chat.draft && !localKeptFor(chat.id).length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
   hitQuery = query || "";
-  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model));
+  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model, message));
   paintQueue(chat);
   paintDraft(chat);
   paintSendMode();
+  paintLocalKept(chat.id);
+  paintOffline();
   showHits();
   chatPrint[chat.id] = printOf(chat);
   await api("/v1/chats/read", {id});
@@ -1755,23 +1790,66 @@ async function openProject(id) {
     });
   });
 }
-function addLine(role, text, waiting, model) {
+function addLine(role, text, waiting, model, message) {
   const empty = log.querySelector(".empty");
   if (empty) empty.remove();
+  const extra = message || {};
   const div = document.createElement("div");
-  div.className = "bubble" + (role === "user" ? " user" : "") + (waiting ? " waiting" : "");
+  div.className = "bubble" + (role === "user" ? " user" : "") + (waiting ? " waiting" : "") + (extra.held ? " held" : "");
+  if (extra.held) div.dataset.held = extra.offline_id || "1";
   if (hitQuery) div.innerHTML = highlight(text, hitQuery);
   else div.textContent = text;
   log.appendChild(div);
-  if (role !== "user" && !waiting && model) {
+  if (extra.held) {
+    const note = document.createElement("div");
+    note.className = "held-note";
+    note.textContent = "⏳ Gardé hors ligne · en attente du réseau";
+    log.appendChild(note);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+  if (role !== "user" && extra.device && extra.improve !== "changed") {
+    const note = document.createElement("div");
+    note.className = "device-note";
+    note.textContent = extra.improve === "waiting" ? "Sur cet appareil · sera améliorée au retour du réseau"
+      : extra.improve === "same" ? "Sur cet appareil · vérifiée au retour du réseau, inchangée"
+      : "Sur cet appareil";
+    log.appendChild(note);
+  }
+  if (role !== "user" && !waiting && model && !(extra.device && model === "Sur cet appareil")) {
     const label = document.createElement("div");
     label.className = "model-used";
     label.textContent = model;
     label.title = "Modèle qui a répondu : " + model;
     log.appendChild(label);
   }
+  if (role !== "user" && extra.improve === "changed") log.appendChild(improvedNote(extra));
   log.scrollTop = log.scrollHeight;
   return div;
+}
+const improvedOpen = new Set();
+function improvedNote(message) {
+  const key = message.offline_id || "";
+  const box = document.createElement("div");
+  box.className = "improved";
+  box.dataset.improved = key;
+  const open = improvedOpen.has(key);
+  box.innerHTML = '<div class="improved-head"><span>✦ Réponse améliorée au retour du réseau. La réponse donnée sur l\'appareil a été remplacée.</span>' +
+    '<button type="button" data-compare aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Masquer avant / après" : "Voir avant / après") + '</button></div>' +
+    (open ? '<dl><dt>Avant, sur l\'appareil</dt><dd class="before"></dd><dt>Après, amélioré</dt><dd class="after"></dd></dl>' : "");
+  if (open) {
+    box.querySelector("dd.before").textContent = message.before || "";
+    box.querySelector("dd.after").textContent = message.text || "";
+  }
+  box.querySelector("[data-compare]").onclick = () => {
+    if (improvedOpen.has(key)) improvedOpen.delete(key); else improvedOpen.add(key);
+    const fresh = improvedNote(message);
+    box.replaceWith(fresh);
+    const button = fresh.querySelector("[data-compare]");
+    if (button) button.focus({preventScroll: true});
+    fresh.scrollIntoView({block: "nearest"});
+  };
+  return box;
 }
 /* Messages sent before the reply wait in their own discussion's queue on the server. */
 const chatPrint = {};
@@ -1784,7 +1862,7 @@ function queueOf(chat) {
 }
 function printOf(chat) {
   const queue = queueOf(chat);
-  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || ""]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id), chat.draft || ""]);
+  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || "", m.held ? 1 : 0, m.improve || "", m.device ? 1 : 0]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id), chat.draft || ""]);
 }
 function paintQueue(chat) {
   log.querySelectorAll(".queue-note").forEach((node) => node.remove());
@@ -1823,8 +1901,9 @@ function repaintChat(chat) {
   const before = log.scrollTop;
   log.innerHTML = "";
   const bot = botBy(chat.bot_id);
-  if (!chat.messages.length && !chat.draft) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
-  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model));
+  if (!chat.messages.length && !chat.draft && !localKeptFor(chat.id).length) showEmpty(bot ? bot.name : "AlwaysBot", bot && bot.role ? bot.role : "Écris le premier message.");
+  chat.messages.forEach((message) => addLine(message.role, message.text, message.pending, message.model, message));
+  paintLocalKept(chat.id);
   paintQueue(chat);
   paintDraft(chat);
   showHits();
@@ -2264,16 +2343,45 @@ document.getElementById("composer").onsubmit = async (event) => {
     try { await api("/v1/chats/draft/delete", {id: chatId}); } catch (error) { /* the draft stays visible if it could not be removed */ }
     if (current && current.id === chatId) { delete current.draft; }
   }
+  if (netDown) {
+    // The server cannot be reached: the message follows the offline mode, on this device.
+    await keepOnDevice(chatId, text);
+    return;
+  }
   const line = addLine("user", text, true);
   sending[chatId] = (sending[chatId] || 0) + 1;
   if (viewing(chatId)) paintQueue(current);
   let data = {};
+  let lost = false;
   try {
-    data = await api("/v1/chat", {message: text, thread: chatId, chat_id: chatId, offline: !navigator.onLine});
+    data = await api("/v1/chat", {message: text, thread: chatId, chat_id: chatId, offline: isOffline()});
   } catch (error) {
+    lost = error.message !== "auth";
     data = {error: "Message non envoyé. Vérifie la connexion."};
   }
   sending[chatId] = Math.max(0, (sending[chatId] || 1) - 1);
+  if (lost) {
+    if (line.isConnected) line.remove();
+    await checkNetwork();
+    await keepOnDevice(chatId, text);
+    return;
+  }
+  if (data.status === "waiting" || data.status === "local" || data.status === "improve") {
+    if (data.offline) { offlineState = data.offline; }
+    if (viewing(chatId)) {
+      if (data.chat) {
+        current = data.chat;
+        repaintChat(data.chat);
+        chatPrint[chatId] = printOf(data.chat);
+      } else {
+        line.classList.remove("waiting");
+        addLine("assistant", data.reply || "", false, data.model || "");
+      }
+    }
+    await load();
+    paintOffline();
+    return;
+  }
   if (data.status === "queued") {
     if (viewing(chatId) && data.chat) {
       current = data.chat;
@@ -2396,7 +2504,7 @@ async function sendDraft(chatId) {
   if (current && current.id === chatId) paintDraft(current);
   let data = {};
   try {
-    data = await api("/v1/chats/draft/send", {id: chatId, thread: chatId, offline: !navigator.onLine});
+    data = await api("/v1/chats/draft/send", {id: chatId, thread: chatId, offline: isOffline()});
   } catch (error) {
     data = {error: "Le brouillon n'a pas pu être envoyé. Vérifie la connexion."};
   }
@@ -2417,7 +2525,9 @@ async function sendDraft(chatId) {
     return;
   }
   // Offline handling answered like for a normal message.
+  if (data.offline) offlineState = data.offline;
   await refreshDraftChat(chatId, data.chat);
+  paintOffline();
   if (viewing(chatId) && data.reply && !(data.chat && data.chat.messages && data.chat.messages.length)) addLine("assistant", data.reply, false, data.model);
 }
 async function deleteDraft(chatId) {
@@ -2595,6 +2705,12 @@ async function pollStudio() {
     studio = data;
     paintSendMode();
     await refreshDraftFromElsewhere();
+    if (!netDown) {
+      try { const off = await api("/v1/offline"); if (off && off.mode) { const changed = JSON.stringify(off) !== JSON.stringify(offlineState); offlineState = off;
+      const waitingImprove = view.kind === "chat" && current && (current.messages || []).some((m) => m.improve === "waiting");
+      if (view.kind === "chat" && current && (changed || (offlineState.to_improve || 0) > 0 || waitingImprove)) await refreshOpenChat();
+      paintOffline(); } } catch (error) { /* next time */ }
+    }
     paintSide();
     paintSpendBanner();
     paintPauseBanner();
@@ -2624,6 +2740,253 @@ async function markLookedAtRead() {
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pollStudio().then(markLookedAtRead); } });
 window.addEventListener("focus", () => { pollStudio().then(markLookedAtRead); });
+/* ---- Hors ligne : demander avant d'envoyer, répondre seulement ici, ou répondre ici puis améliorer au retour ---- */
+const OFFLINE_MODES = [
+  {id: "ask", label: "Demander avant d'envoyer", hint: "Hors ligne, le message est gardé dans sa discussion. Au retour du réseau, on te demande avant de l'envoyer."},
+  {id: "local", label: "Répondre seulement ici", hint: "Hors ligne, la réponse est donnée sur cet appareil. Rien n'est renvoyé plus tard."},
+  {id: "improve", label: "Répondre ici, puis améliorer au retour", hint: "Hors ligne, la réponse est donnée sur cet appareil. Au retour du réseau, elle est améliorée, et la discussion dit ce qui a changé."},
+];
+const LOCAL_KEY = "alwaysbot-offline-device";
+let offlineState = {mode: "improve", waiting: 0, to_improve: 0, items: [], notices: []};
+let netDown = false;          // the AlwaysBot server cannot be reached from this page
+let wasDown = false;
+let netChecking = null;
+let offlineBusy = false;
+let askedBack = false;        // the improvement was asked since the network came back
+let localKept = loadLocalKept();
+
+function loadLocalKept() {
+  try { const data = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); return Array.isArray(data) ? data : []; } catch (error) { return []; }
+}
+function saveLocalKept() {
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(localKept)); } catch (error) { /* private mode: kept until the page closes */ }
+}
+function localKeptFor(chatId) { return localKept.filter((item) => item.chat_id === chatId); }
+function offlineMode() { return OFFLINE_MODES.some((mode) => mode.id === offlineState.mode) ? offlineState.mode : "improve"; }
+function offlineModeLabel(id) { const mode = OFFLINE_MODES.find((item) => item.id === (id || offlineMode())); return mode ? mode.label : ""; }
+function isOffline() { return netDown || !navigator.onLine || offlineState.online === false; }
+
+function paintOfflineButton() {
+  const button = document.getElementById("offline-btn");
+  if (!button) return;
+  button.innerHTML = 'Hors ligne <span class="caret" aria-hidden="true">▾</span>';
+  button.title = "Hors ligne : " + offlineModeLabel();
+  button.setAttribute("aria-label", "Hors ligne : " + offlineModeLabel());
+}
+document.getElementById("offline-btn").onclick = (event) => {
+  event.stopPropagation();
+  const rect = event.currentTarget.getBoundingClientRect();
+  const mode = offlineMode();
+  showPop({preventDefault() {}, stopPropagation() {}, clientX: rect.left, clientY: rect.top, type: "click", anchorAbove: true},
+    OFFLINE_MODES.map((item) => ({label: (item.id === mode ? "✓ " : "    ") + item.label, run: () => chooseOfflineMode(item.id)})));
+};
+async function chooseOfflineMode(mode) {
+  let data = {};
+  try { data = await api("/v1/offline/mode", {mode}); } catch (error) { data = {error: "Le choix n'a pas pu être enregistré."}; }
+  if (data.error || !data.mode) { toast(data.error || "Le choix n'a pas pu être enregistré."); return; }
+  offlineState = data;
+  paintOffline();
+  const chosen = OFFLINE_MODES.find((item) => item.id === data.mode);
+  toast("Hors ligne : " + (chosen ? chosen.label : ""));
+}
+
+function paintLocalKept(chatId) {
+  log.querySelectorAll(".local-kept, .local-line").forEach((node) => node.remove());
+  for (const item of localKeptFor(chatId)) {
+    const line = addLine("user", item.text, false);
+    line.classList.add("local-line");
+    if (item.mode === "ask") {
+      line.classList.add("held");
+      const note = document.createElement("div");
+      note.className = "held-note local-kept";
+      note.textContent = "⏳ Gardé sur cet appareil · en attente du réseau";
+      log.appendChild(note);
+    } else if (item.reply) {
+      const reply = addLine("assistant", item.reply, false);
+      reply.classList.add("local-line");
+      const note = document.createElement("div");
+      note.className = "device-note local-kept";
+      note.style.textAlign = "left";
+      note.textContent = "Sur cet appareil";
+      log.appendChild(note);
+    }
+  }
+}
+
+function heldItems() { return (offlineState.items || []).filter((item) => item.status === "waiting" || item.status === "sending"); }
+function localAskItems() { return localKept.filter((item) => item.mode === "ask"); }
+
+function paintOffline() {
+  paintOfflineButton();
+  const net = document.getElementById("net-state");
+  const offline = isOffline();
+  net.className = offline ? "on" : "";
+  if (offline) {
+    const mode = offlineMode();
+    document.getElementById("net-text").textContent = "Hors ligne · " + offlineModeLabel(mode) +
+      (mode === "ask" ? ". Tes messages sont gardés." : ". Les réponses sont données sur cet appareil.");
+  }
+  const banner = document.getElementById("offline-banner");
+  const held = heldItems().length + localAskItems().length;
+  if (offline || !held) { banner.className = ""; banner.innerHTML = ""; return; }
+  const here = view.kind === "chat" && current ? current.id : "";
+  const chats = new Set(heldItems().map((item) => item.chat_id).concat(localAskItems().map((item) => item.chat_id)));
+  const elsewhere = here && [...chats].some((id) => id !== here);
+  banner.className = "on";
+  banner.innerHTML = '<span class="offline-text">' + held + (held > 1 ? " messages gardés hors ligne" : " message gardé hors ligne") +
+    ". Le réseau est revenu : les envoyer maintenant ?" +
+    (elsewhere ? "<small>Certains sont dans une autre discussion.</small>" : "") + '</span>' +
+    '<span class="offline-actions"><button type="button" class="send" data-offline-send' + (offlineBusy ? " disabled" : "") + '>Envoyer</button>' +
+    '<button type="button" data-offline-drop' + (offlineBusy ? " disabled" : "") + '>Ne pas envoyer</button>' +
+    (elsewhere ? '<button type="button" data-offline-show>Voir</button>' : "") + '</span>';
+  banner.querySelector("[data-offline-send]").onclick = () => decideHeld(true);
+  banner.querySelector("[data-offline-drop]").onclick = () => decideHeld(false);
+  const show = banner.querySelector("[data-offline-show]");
+  if (show) show.onclick = () => { const id = [...chats].find((chatId) => chatId !== here) || [...chats][0]; if (id) openChat(id); };
+}
+
+async function refreshOffline() {
+  try {
+    const data = await api("/v1/offline");
+    if (data && data.mode) offlineState = data;
+  } catch (error) { return; }
+  paintOffline();
+}
+
+async function refreshOpenChat() {
+  if (view.kind !== "chat" || !current) return;
+  const chatId = current.id;
+  let chat = null;
+  try { chat = (await api("/v1/chats?id=" + encodeURIComponent(chatId))).chat; } catch (error) { return; }
+  if (!chat || !viewing(chatId)) return;
+  if (printOf(chat) !== chatPrint[chatId] || (chat.draft || "") !== (current.draft || "")) {
+    current = chat;
+    repaintChat(chat);
+    chatPrint[chatId] = printOf(chat);
+  } else {
+    paintLocalKept(chatId);
+  }
+}
+
+async function syncLocalKept() {
+  // Messages written while the server could not be reached are handed to the server, in the chosen mode.
+  if (netDown || !localKept.length) return;
+  const rest = [];
+  const watch_ = new Set();
+  for (const item of localKept) {
+    let data = {};
+    try { data = await api("/v1/chat", {message: item.text, thread: item.chat_id, chat_id: item.chat_id, offline: true, force_mode: ""}); }
+    catch (error) { rest.push(item); continue; }
+    if (data.error && !data.status) { rest.push(item); continue; }
+    if (item.mode !== "ask" && !isOffline()) watch_.add(item.chat_id);
+  }
+  localKept = rest;
+  saveLocalKept();
+  for (const chatId of watch_) watch(chatId);
+  await refreshOffline();
+  await refreshOpenChat();
+}
+
+async function keepOnDevice(chatId, text) {
+  const mode = offlineMode();
+  const item = {chat_id: chatId, text, mode, at: Date.now()};
+  if (mode !== "ask") item.reply = "Le serveur AlwaysBot n'est pas joignable pour l'instant. Ton message est gardé sur cet appareil ; la réponse sera donnée sur l'appareil dès que le serveur répondra.";
+  localKept.push(item);
+  saveLocalKept();
+  if (viewing(chatId)) {
+    const stick = true;
+    repaintChat(current);
+  }
+  paintOffline();
+}
+
+async function decideHeld(send) {
+  if (offlineBusy) return;
+  offlineBusy = true;
+  paintOffline();
+  const localAsk = localAskItems();
+  let data = {};
+  try {
+    if (localAsk.length && send) {
+      for (const item of localAsk) {
+        await api("/v1/chat", {message: item.text, thread: item.chat_id, chat_id: item.chat_id, offline: false});
+      }
+    }
+    data = await api(send ? "/v1/offline/send" : "/v1/offline/drop", {});
+  } catch (error) { data = {error: "Le serveur ne répond pas. Réessaie quand le réseau est revenu."}; }
+  offlineBusy = false;
+  if (data.error) { toast(data.error); paintOffline(); return; }
+  if (localAsk.length) { localKept = localKept.filter((item) => item.mode !== "ask"); saveLocalKept(); }
+  if (data.mode) offlineState = data;
+  const chats = new Set((data.chats || []).concat(localAsk.map((item) => item.chat_id)));
+  await refreshOpenChat();
+  if (view.kind === "chat" && current) paintLocalKept(current.id);
+  await load();
+  if (send) for (const chatId of chats) watch(chatId);
+  paintOffline();
+  const count = send ? (data.sent || 0) + localAsk.length : (data.dropped || 0) + localAsk.length;
+  if (!send && count) toast(count > 1 ? count + " messages gardés ont été retirés." : "Le message gardé a été retiré.");
+}
+
+async function probeServer() {
+  const control = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (control) control.abort(); }, 4000);
+  try {
+    const res = await fetch("/health", {cache: "no-store", signal: control ? control.signal : undefined});
+    return res.ok;
+  } catch (error) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkNetwork() {
+  if (netChecking) return netChecking;
+  netChecking = (async () => {
+    // The server may be on this device: ask it even when the browser says there is no network.
+    const reachable = await probeServer();
+    const down = !reachable;
+    const cameBack = wasDown && !down;
+    netDown = down;
+    wasDown = down;
+    if (down) { askedBack = false; paintOffline(); return; }
+    if (cameBack) {
+      try { await load(); } catch (error) { /* next poll */ }
+      await syncLocalKept();
+      if (!askedBack) {
+        askedBack = true;
+        try { const data = await api("/v1/offline/back", {}); if (data && data.mode) offlineState = data; } catch (error) { askedBack = false; }
+      }
+    }
+    await refreshOffline();
+    if (cameBack || (offlineState.to_improve || 0) > 0) await refreshOpenChat();
+    paintOffline();
+  })();
+  try { await netChecking; } finally { netChecking = null; }
+}
+
+async function onNetworkBack() {
+  wasDown = true;   // force the "came back" steps, even if the probe had not noticed the loss
+  await checkNetwork();
+}
+window.addEventListener("offline", () => { askedBack = false; checkNetwork(); });
+window.addEventListener("online", () => { onNetworkBack(); });
+setInterval(() => { if (document.getElementById("app").classList.contains("on")) checkNetwork(); }, 5000);
+setTimeout(async () => {
+  if (!document.getElementById("app").classList.contains("on")) return;
+  await checkNetwork();
+  if (!netDown) {
+    await syncLocalKept();
+    // Reloaded while online with answers given on the device: improve them now.
+    if (!isOffline() && (offlineState.to_improve || 0) > 0 && !askedBack) {
+      askedBack = true;
+      try { await api("/v1/offline/back", {}); } catch (error) { askedBack = false; }
+    }
+  }
+  paintOffline();
+}, 800);
+
 setInterval(pollStudio, 3000);
 let notifyStarted = false;
 async function load() {

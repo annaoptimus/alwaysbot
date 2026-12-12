@@ -399,7 +399,7 @@ class Studio:
         with self.lock:
             return [
                 chat["id"] for chat in self._read()["chats"]
-                if chat.get("bot_id") == bot_id and chat.get("queue") != "busy" and self._split_pending(chat)[1]
+                if chat.get("bot_id") == bot_id and chat.get("queue") != "busy" and self._count_pending(chat)
             ]
 
     def unclaim(self, chat_id: str) -> None:
@@ -744,8 +744,139 @@ class Studio:
         return [
             {"role": m.get("role"), "text": m.get("text", "")}
             for m in chat.get("messages", [])
-            if m.get("role") in ("user", "assistant")
+            if m.get("role") in ("user", "assistant") and not m.get("held")
         ]
+
+    # ---- Hors ligne : messages gardés, réponses sur l'appareil, améliorations ----
+
+    def add_held(self, chat_id: str, text: str, offline_id: str) -> None:
+        """Mode « Demander avant d'envoyer » : the message is kept in its discussion, not sent yet."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                chat["messages"].append({"role": "user", "text": text, "held": True, "offline_id": offline_id})
+                chat["updated_at"] = int(time.time())
+                if not chat["title"]:
+                    chat["title"] = text[:48]
+            self._write(data)
+
+    def add_device_reply(self, chat_id: str, text: str, reply: str, model: str, offline_id: str, improve: bool) -> None:
+        """Modes « Répondre seulement ici » and « améliorer au retour » : the message and the answer given on the device."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                chat["messages"].append({"role": "user", "text": text, "offline_id": offline_id})
+                answer = {"role": "assistant", "text": reply, "device": True, "offline_id": offline_id}
+                if model:
+                    answer["model"] = model
+                if improve:
+                    answer["improve"] = "waiting"
+                chat["messages"].append(answer)
+                chat["updated_at"] = int(time.time())
+                if not chat["title"]:
+                    chat["title"] = text[:48]
+            self._write(data)
+
+    def held_context(self, chat_id: str, offline_id: str) -> list[dict]:
+        """The discussion as it was before this kept message (kept messages are not sent yet, so left out)."""
+        chat = self.chat(chat_id)
+        if chat is None:
+            return []
+        out = []
+        for m in chat.get("messages", []):
+            if m.get("offline_id") == offline_id:
+                break
+            if m.get("held") or m.get("pending"):
+                continue
+            if m.get("role") in ("user", "assistant"):
+                out.append({"role": m["role"], "text": m.get("text", "")})
+        return out
+
+    def release_held(self, chat_id: str, offline_ids: list[str]) -> int:
+        """« Envoyer » : kept messages become normal messages waiting for the reply, answered together."""
+        released = 0
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                for m in chat["messages"]:
+                    if m.get("held") and m.get("offline_id") in offline_ids:
+                        m.pop("held", None)
+                        m["pending"] = True
+                        released += 1
+                if released:
+                    chat["updated_at"] = int(time.time())
+                    if chat.get("queue") == "error":
+                        chat["queue"] = ""
+                        chat["queue_error"] = ""
+            if released:
+                self._write(data)
+        return released
+
+    def drop_held(self, chat_id: str, offline_ids: list[str]) -> int:
+        """« Ne pas envoyer » : kept messages are removed from their discussion."""
+        dropped = 0
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                before = len(chat["messages"])
+                chat["messages"] = [
+                    m for m in chat["messages"]
+                    if not (m.get("held") and m.get("offline_id") in offline_ids)
+                ]
+                dropped = before - len(chat["messages"])
+                if dropped and not chat["messages"] and chat.get("title") and not chat.get("draft"):
+                    chat["title"] = ""
+            if dropped:
+                self._write(data)
+        return dropped
+
+    def apply_improvement(self, chat_id: str, offline_id: str, cloud_reply: str, model: str = "") -> str:
+        """Put the online answer in place of the answer given on the device, keeping the first one as « avant ».
+
+        Returns "changed", "same" or "" when the answer on the device is not in this discussion.
+        """
+        result = ""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] != chat_id:
+                    continue
+                for m in chat["messages"]:
+                    if m.get("role") != "assistant" or m.get("offline_id") != offline_id or not m.get("device"):
+                        continue
+                    local = str(m.get("text", ""))
+                    if cloud_reply.strip() and cloud_reply.strip() != local.strip():
+                        m["before"] = local
+                        m["text"] = cloud_reply
+                        m["improve"] = "changed"
+                        if model:
+                            m["model"] = model
+                        else:
+                            m.pop("model", None)
+                        chat["unread"] = True
+                        self._notice(data, {
+                            "kind": "chat",
+                            "title": chat["title"] or "AlwaysBot",
+                            "text": "Réponse améliorée : " + cloud_reply[:120],
+                            "chat_id": chat_id,
+                            "unread": True,
+                        })
+                        result = "changed"
+                    else:
+                        m["improve"] = "same"
+                        result = "same"
+                    chat["updated_at"] = int(time.time())
+            if result:
+                self._write(data)
+        return result
 
     def add_message(self, chat_id: str, role: str, text: str, model: str = "") -> None:
         with self.lock:
@@ -790,11 +921,18 @@ class Studio:
         cut = len(messages)
         while cut > 0:
             message = messages[cut - 1]
+            if message.get("held"):
+                cut -= 1  # kept offline, not sent yet: does not hide the waiting messages before it
+                continue
             if message.get("role") == "user" and message.get("pending"):
                 cut -= 1
             else:
                 break
-        return messages[:cut], messages[cut:]
+        return messages[:cut], [m for m in messages[cut:] if not m.get("held")]
+
+    @staticmethod
+    def _count_pending(chat: dict) -> int:
+        return sum(1 for m in Studio._split_pending(chat)[1] if m.get("pending"))
 
     @staticmethod
     def _public(chat: dict) -> dict:
@@ -804,7 +942,7 @@ class Studio:
         out["queue"] = {
             "state": chat.get("queue") or "",
             "error": chat.get("queue_error") or "",
-            "pending": len(Studio._split_pending(chat)[1]),
+            "pending": Studio._count_pending(chat),
         }
         return out
 
@@ -842,7 +980,7 @@ class Studio:
                         return False
                     if any(bot["id"] == chat.get("bot_id") and bot.get("paused") for bot in data["bots"]):
                         return False
-                    if not self._split_pending(chat)[1]:
+                    if not self._count_pending(chat):
                         return False
                     chat["queue"] = "busy"
                     self._write(data)
@@ -857,7 +995,7 @@ class Studio:
             history = [
                 {"role": m.get("role"), "text": m.get("text", "")}
                 for m in before
-                if m.get("role") in ("user", "assistant")
+                if m.get("role") in ("user", "assistant") and not m.get("held")
             ]
             return history, [str(m.get("text", "")) for m in pending]
 
@@ -926,7 +1064,7 @@ class Studio:
                 if chat.get("queue") == "busy":
                     chat["queue"] = ""
                     changed = True
-                if chat.get("queue") != "error" and self._split_pending(chat)[1]:
+                if chat.get("queue") != "error" and self._count_pending(chat):
                     waiting.append(chat["id"])
             if changed:
                 self._write(data)
@@ -936,7 +1074,7 @@ class Studio:
         with self.lock:
             states = {}
             for chat in self._read()["chats"]:
-                pending = len(self._split_pending(chat)[1])
+                pending = self._count_pending(chat)
                 if pending or chat.get("queue"):
                     states[chat["id"]] = {"state": chat.get("queue") or "", "pending": pending}
             return states
@@ -1556,7 +1694,7 @@ class Studio:
             {key: chat[key] for key in ("id", "bot_id", "project_id", "title", "updated_at", "unread")}
             | {
                 "queue": chat.get("queue") or "",
-                "pending": len(self._split_pending(chat)[1]),
+                "pending": self._count_pending(chat),
                 "muted": bool(chat.get("muted")),
                 "pinned": bool(chat.get("pinned")),
                 "starred": bool(chat.get("starred")),

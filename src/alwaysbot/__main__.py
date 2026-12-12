@@ -103,22 +103,48 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         except Exception:
             pass  # counting must never lose a reply
 
+    improve_lock = threading.Lock()
+
+    IMPROVE_NOTE = (
+        "Tu es de nouveau en ligne. Cette question a reçu une première réponse, donnée sur l'appareil sans toi. "
+        "Donne maintenant la meilleure réponse possible à la question, en tenant compte de la discussion.\n\n"
+        "Première réponse, donnée sur l'appareil :\n"
+    )
+
     def improve_pending() -> None:
-        for item in offline.take_to_improve():
-            thread = str(item.get("thread") or "")
-            if studio.chat_paused(thread):
-                offline.release(item["id"])  # the bot is paused: improved later, on resume
-                continue
-            try:
-                cloud = bot.chat(item["text"], studio.bot_brief(thread), agent_id=studio.bot_of_chat(thread))
-                note_spend(studio.bot_of_chat(thread), cloud)
-            except ProviderError:
-                offline.release(item["id"])
-                continue
-            if studio.chat_paused(thread):
-                offline.release(item["id"])
-                continue
-            offline.finish_improvement(item["id"], cloud)
+        """Back online: the online model answers again the questions answered on the device (mode « improve »)."""
+        if not improve_lock.acquire(blocking=False):
+            return
+        try:
+            for item in offline.take_to_improve():
+                thread = str(item.get("thread") or "")
+                if studio.chat_paused(thread):
+                    offline.release(item["id"])  # the bot is paused: improved later, on resume
+                    continue
+                history = studio.held_context(thread, item["id"]) if studio.chat(thread) is not None else None
+                question = item["text"]
+                if item.get("local_reply"):
+                    question = IMPROVE_NOTE + str(item["local_reply"]) + "\n\nQuestion :\n" + item["text"]
+                try:
+                    cloud = bot.chat(question, studio.bot_brief(thread), history, agent_id=studio.bot_of_chat(thread))
+                    note_spend(studio.bot_of_chat(thread), cloud)
+                except ProviderError:
+                    offline.release(item["id"])
+                    continue
+                except Exception:
+                    offline.release(item["id"])
+                    continue
+                if studio.chat_paused(thread):
+                    offline.release(item["id"])
+                    continue
+                offline.finish_improvement(item["id"], cloud)
+                if studio.chat(thread) is not None:
+                    studio.apply_improvement(thread, item["id"], str(cloud), getattr(cloud, "model", ""))
+        finally:
+            improve_lock.release()
+
+    def kick_improve() -> None:
+        threading.Thread(target=improve_pending, daemon=True).start()
 
     BATCH_NOTE = (
         "L'utilisateur a envoyé plusieurs messages avant ta réponse. "
@@ -227,18 +253,41 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     def offline_now(body: dict) -> bool:
         return bool(body.get("offline")) or not offline.state()["online"]
 
-    def offline_message(text: str, chat_id: str, thread: str) -> tuple[int, dict]:
+    def offline_message(text: str, chat_id: str, thread: str, actor: str = "") -> tuple[int, dict]:
         """A message sent while there is no network, handled according to the offline mode."""
-        mode = offline.state()["mode"]
-        if mode == "ask":
-            offline.enqueue(text, thread)
-            return 200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."}
-        local_reply = bot.reply_local(text, studio.bot_brief(chat_id), studio.history(chat_id), agent_id=studio.bot_of_chat(chat_id))
-        offline.enqueue(text, thread, local_reply)
+        mode = offline.mode_for(actor)
         if chat_id:
-            studio.add_message(chat_id, "user", text)
-            studio.add_message(chat_id, "assistant", local_reply, getattr(local_reply, "model", ""))
-        return 200, {"status": mode, "reply": local_reply, "model": getattr(local_reply, "model", "")}
+            thread = chat_id
+        if mode == "ask":
+            item = offline.enqueue(text, thread, actor=actor, mode=mode)
+            if chat_id and studio.chat(chat_id) is not None:
+                studio.add_held(chat_id, text, item["id"])
+            payload = {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."}
+            if chat_id:
+                payload["chat"] = studio.chat_view(chat_id)
+            payload["offline"] = offline_view(actor)
+            return 200, payload
+        local_reply = bot.reply_local(text, studio.bot_brief(chat_id), studio.history(chat_id), agent_id=studio.bot_of_chat(chat_id))
+        item = offline.enqueue(text, thread, local_reply, actor=actor, mode=mode)
+        if chat_id and studio.chat(chat_id) is not None:
+            studio.add_device_reply(chat_id, text, local_reply, getattr(local_reply, "model", ""), item["id"], mode == "improve")
+        payload = {"status": mode, "reply": local_reply, "model": getattr(local_reply, "model", "")}
+        if chat_id:
+            payload["chat"] = studio.chat_view(chat_id)
+        payload["offline"] = offline_view(actor)
+        return 200, payload
+
+    def offline_visible(actor: str):
+        """Items of discussions this person owns. Items without a discussion stay with the owner."""
+        def visible(entry: dict) -> bool:
+            thread = str(entry.get("thread") or "")
+            if studio.chat(thread) is not None:
+                return studio.can_access_chat(thread, actor)
+            return actor == OWNER and (not entry.get("actor") or entry.get("actor") == OWNER)
+        return visible
+
+    def offline_view(actor: str) -> dict:
+        return offline.state(actor, offline_visible(actor))
 
     def _project_exists(project_id: str, actor: str = "") -> bool:
         return any(item["id"] == project_id for item in studio.view(actor)["projects"])
@@ -285,11 +334,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return studio.identity(invited)
             return studio.identity("")
 
-        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms")
+        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms", "/v1/offline")
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
             "/v1/items/star", "/v1/projects/marker", "/v1/send-mode",
             "/v1/chats/draft", "/v1/chats/draft/delete", "/v1/chats/draft/send",
+            "/v1/offline/mode", "/v1/offline/back", "/v1/offline/send", "/v1/offline/drop", "/v1/offline/dismiss",
             "/v1/projects/files", "/v1/projects/files/delete", "/v1/projects/memory", "/v1/projects/memory/delete",
             "/v1/rooms", "/v1/rooms/read",
         )
@@ -510,7 +560,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 self._send(200, {"tasks": board.tasks(), "notices": board.notices_for("anna")})
                 return
             if path == "/v1/offline":
-                self._send(200, offline.state())
+                self._send(200, offline_view(self._me()))
                 return
             if path == "/v1/library/files":
                 library = []
@@ -952,7 +1002,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     # No network: the draft gets the same offline handling as a normal message,
                     # and the draft stays if that handling fails.
                     try:
-                        status, payload = offline_message(text, chat_id, chat_id)
+                        status, payload = offline_message(text, chat_id, chat_id, me)
                     except Exception:
                         studio.restore_draft(chat_id, text)
                         raise
@@ -970,22 +1020,13 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     thread = str(body.get("thread") or "principal")
                     forced = str(body.get("force_mode") or "")
-                    if forced:
-                        offline.set_mode(forced)
+                    if forced in ("ask", "local", "improve"):
+                        offline.set_mode(forced, me)
                     treat_offline = bool(body.get("offline")) or not offline.state()["online"]
                     if treat_offline:
-                        mode = offline.state()["mode"]
-                        if mode == "ask":
-                            offline.enqueue(text, thread)
-                            self._send(200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."})
-                            return
-                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")), agent_id=studio.bot_of_chat(str(body.get("chat_id") or "")))
-                        offline.enqueue(text, thread, local_reply)
                         chat_id = str(body.get("chat_id") or "")
-                        if chat_id:
-                            studio.add_message(chat_id, "user", text)
-                            studio.add_message(chat_id, "assistant", local_reply, getattr(local_reply, "model", ""))
-                        self._send(200, {"status": mode, "reply": local_reply, "model": getattr(local_reply, "model", "")})
+                        status, payload = offline_message(text, chat_id, thread, me)
+                        self._send(status, payload)
                         return
                     chat_id = str(body.get("chat_id") or "")
                     if chat_id and studio.chat(chat_id) is not None:
@@ -1006,32 +1047,90 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(200, {"reply": reply, "model": getattr(reply, "model", ""), "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":
-                    self._send(200, offline.set_mode(str(body.get("mode") or "")))
+                    try:
+                        offline.set_mode(str(body.get("mode") or ""), me)
+                    except ValueError:
+                        self._send(400, {"error": "Choisis un des trois modes hors ligne."})
+                        return
+                    self._send(200, offline_view(me))
                     return
                 if path == "/v1/offline/online":
+                    if me != OWNER:
+                        self._send(403, {"error": "Réservé au propriétaire."})
+                        return
                     state = offline.set_online(bool(body.get("online")))
                     if state["online"]:
                         improve_pending()
-                        state = offline.state()
+                    self._send(200, offline_view(me))
+                    return
+                if path == "/v1/offline/back":
+                    # The page saw the network come back: improve what was answered on the device.
+                    kick_improve()
+                    self._send(200, offline_view(me))
+                    return
+                if path in ("/v1/offline/send", "/v1/offline/drop"):
+                    chat_filter = str(body.get("chat_id") or "")
+                    ids = body.get("ids")
+                    ids = {str(i) for i in ids} if isinstance(ids, list) else None
+                    visible = offline_visible(me)
+
+                    def allowed(item: dict, chat_filter=chat_filter, ids=ids) -> bool:
+                        if not visible(item):
+                            return False
+                        if chat_filter and str(item.get("thread") or "") != chat_filter:
+                            return False
+                        if ids is not None and item["id"] not in ids:
+                            return False
+                        return True
+
+                    if path == "/v1/offline/drop":
+                        dropped = offline.drop_waiting(allowed)
+                        by_chat: dict[str, list[str]] = {}
+                        for item in dropped:
+                            by_chat.setdefault(str(item.get("thread") or ""), []).append(item["id"])
+                        for chat_id, item_ids in by_chat.items():
+                            if studio.chat(chat_id) is not None:
+                                studio.drop_held(chat_id, item_ids)
+                        state = offline_view(me)
+                        state["dropped"] = len(dropped)
+                        self._send(200, state)
+                        return
+                    taken = offline.claim_waiting(allowed)
+                    by_chat = {}
+                    loose = []
+                    for item in taken:
+                        chat_id = str(item.get("thread") or "")
+                        if studio.chat(chat_id) is not None:
+                            by_chat.setdefault(chat_id, []).append(item)
+                        else:
+                            loose.append(item)
+                    chats = []
+                    for chat_id, items in by_chat.items():
+                        studio.release_held(chat_id, [item["id"] for item in items])
+                        # Kept before this version: the message was not written in its discussion yet.
+                        known = {m.get("offline_id") for m in (studio.chat(chat_id) or {}).get("messages", [])}
+                        for item in items:
+                            if item["id"] not in known:
+                                studio.enqueue(chat_id, item["text"])
+                        offline.mark_sent([item["id"] for item in items])
+                        kick(chat_id)
+                        chats.append(chat_id)
+                    reply = ""
+                    if loose:
+                        # Messages kept without a discussion (older versions): answered together, as before.
+                        text = "\n".join(item["text"] for item in loose)
+                        try:
+                            reply = bot.chat(text)
+                        except Exception:
+                            reply = ""
+                        offline.mark_sent([item["id"] for item in loose])
+                    state = offline_view(me)
+                    state.update({"reply": reply, "sent": len(taken), "chats": chats})
                     self._send(200, state)
                     return
-                if path == "/v1/offline/send":
-                    waiting = offline.take_waiting()
-                    if not waiting:
-                        self._send(200, {"reply": "", "sent": 0})
-                        return
-                    text = "\n".join(item["text"] for item in waiting)
-                    threads = {str(item.get("thread") or "") for item in waiting}
-                    only_thread = next(iter(threads)) if len(threads) == 1 else ""
-                    brief = studio.bot_brief(only_thread) if only_thread else ""
-                    reply = bot.chat(text, brief, agent_id=studio.bot_of_chat(only_thread) if only_thread else "")
-                    if only_thread:
-                        note_spend(studio.bot_of_chat(only_thread), reply)
-                    self._send(200, {"reply": reply, "sent": len(waiting)})
-                    return
                 if path == "/v1/offline/dismiss":
-                    offline.dismiss(str(body.get("id") or ""))
-                    self._send(200, offline.state())
+                    offline.dismiss(str(body.get("id") or ""), offline_visible(me))
+                    self._send(200, offline_view(me))
                     return
                 if path == "/v1/inbox":
                     inbox.set_flag(str(body["id"]), str(body["flag"]), body.get("value"))
