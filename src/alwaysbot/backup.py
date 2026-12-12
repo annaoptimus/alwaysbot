@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from alwaysbot.coffre import Coffre
 from alwaysbot.datalock import gate_for, hold
 from alwaysbot.vault import MASK, Vault, is_secret_name, parse_env_assignment
 
@@ -67,6 +68,32 @@ def _vault_values(home: Path) -> list[str]:
     return [value for value in values if len(value) >= 8]
 
 
+def _coffre_material(home: Path) -> tuple[list[str], list[bytes]]:
+    """Plaintext names and bytes of the confidential coffre, to scrub out of a copy.
+
+    The coffre's own ciphertext is left untouched: that is what a restore decrypts.
+    """
+    if not (Path(home) / "coffre" / "index.json").is_file():
+        return [], []
+    try:
+        box = Coffre.for_home(home)
+        return box.backup_strings(), box.backup_bytes()
+    except (OSError, ValueError):
+        return [], []
+
+
+def _coffre_ciphertext(path: Path, root: Path) -> bool:
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    if "coffre" not in parts:
+        return False
+    if path.name.startswith("index.json"):
+        return True
+    return "blobs" in parts
+
+
 def _strip_json(node) -> None:
     if isinstance(node, dict):
         for key, value in list(node.items()):
@@ -98,13 +125,20 @@ def _strip_json_files(root: Path) -> None:
             continue
 
 
-def _scrub(root: Path, secrets: list[str]) -> None:
+def _scrub(root: Path, secrets: list[str], blobs: list[bytes] | None = None) -> None:
     items = sorted({item for item in secrets if isinstance(item, str) and len(item) >= 8}, key=len, reverse=True)
-    if not items or not root.exists():
+    raw_blobs = sorted(
+        {bytes(item) for item in (blobs or []) if isinstance(item, (bytes, bytearray)) and len(item) >= 8},
+        key=len,
+        reverse=True,
+    )
+    if (not items and not raw_blobs) or not root.exists():
         return
     mask = MASK.encode("utf-8")
     for path in root.rglob("*"):
         if not path.is_file() or path.name in {"vault.json", "vault.json.tmp"}:
+            continue
+        if _coffre_ciphertext(path, root):
             continue
         try:
             data = path.read_bytes()
@@ -114,6 +148,9 @@ def _scrub(root: Path, secrets: list[str]) -> None:
         for secret in items:
             raw = secret.encode("utf-8")
             if raw and raw in updated:
+                updated = updated.replace(raw, mask)
+        for raw in raw_blobs:
+            if raw in updated:
                 updated = updated.replace(raw, mask)
         if updated != data:
             try:
@@ -371,6 +408,8 @@ def _copy_backup(home: Path, dest_root: Path, kind: str) -> Path:
     try:
         digest = fingerprint(home)
         secrets = _vault_values(home)
+        coffre_text, coffre_bytes = _coffre_material(home)
+        secrets.extend(coffre_text)
         data_dest = partial / "data"
         data_dest.mkdir()
         if home.exists():
@@ -381,7 +420,7 @@ def _copy_backup(home: Path, dest_root: Path, kind: str) -> Path:
             secrets.extend(_env_secret_values(text))
             (partial / ".env").write_text(_env_without_secrets(text), encoding="utf-8")
         _strip_json_files(partial)
-        _scrub(partial, secrets)
+        _scrub(partial, secrets, coffre_bytes)
         manifest = {
             "v": 1,
             "kind": kind,
@@ -494,6 +533,8 @@ def backup_now(home: Path, dest_root: Path) -> dict:
 
 def _known_secrets(home: Path, backup_dir: Path) -> list[str]:
     found = _vault_values(home)
+    texts, _blobs = _coffre_material(home)
+    found.extend(texts)
     env = backup_dir / ".env"
     if env.is_file():
         try:
@@ -578,8 +619,9 @@ def restore(home: Path, dest_root: Path, backup_id: str, hook=None) -> dict:
         try:
             shutil.copytree(source / "data", payload, dirs_exist_ok=True)
             secrets = _known_secrets(home, source)
+            _texts, blobs = _coffre_material(home)
             _strip_json_files(payload)
-            _scrub(payload, secrets)
+            _scrub(payload, secrets, blobs)
             if not _vault_file_clean(payload / "vault.json"):
                 raise BackupError("Cette sauvegarde est abîmée.")
             reason = ""
@@ -598,8 +640,9 @@ def restore(home: Path, dest_root: Path, backup_id: str, hook=None) -> dict:
             if payload is not None and payload.exists():
                 shutil.rmtree(payload, ignore_errors=True)
         secrets = _known_secrets(home, source)
+        _texts, blobs = _coffre_material(home)
         _strip_json_files(home)
-        _scrub(home, secrets)
+        _scrub(home, secrets, blobs)
         env_src = source / ".env"
         if env_src.is_file():
             try:

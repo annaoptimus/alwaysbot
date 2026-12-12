@@ -640,6 +640,48 @@
     .vault .row { flex-wrap: wrap; align-items: flex-start; }
     .vault .row .grow { white-space: normal; overflow-wrap: anywhere; }
   }
+  .coffre { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; }
+  .coffre p { margin: 0; line-height: 1.45; }
+  .coffre .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .coffre .bar .grow { min-width: 0; }
+  .coffre .add, .coffre .back, .coffre .ghost, .coffre .danger {
+    border: 0; border-radius: 999px; padding: 8px 14px; min-height: 44px; font: inherit;
+  }
+  .coffre .add { background: #f3f3f3; color: #111; }
+  .coffre .add:disabled { background: #555; color: #bbb; }
+  .coffre .back, .coffre .ghost { background: #222; color: #eee; }
+  .coffre .danger { background: #3a2424; color: #ffb3a6; }
+  .coffre .file { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; }
+  .coffre .file .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: transparent; border: 0; text-align: left; padding: 4px 0; color: inherit; }
+  .coffre .thumb { width: 48px; height: 48px; border-radius: 10px; background: #222 center/cover no-repeat; display: grid; place-items: center; flex: none; font-size: 20px; overflow: hidden; }
+  .coffre .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .coffre .file .grow { white-space: normal; overflow: visible; text-overflow: unset; }
+  .coffre .file .name { overflow-wrap: anywhere; }
+  .coffre .file .meta { color: #9a9a9a; font-size: 13px; white-space: normal; }
+  .coffre .preview { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 14px; display: grid; gap: 12px; }
+  .coffre .preview img { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 12px; background: #0f0f0f; }
+  .coffre .preview pre { margin: 0; background: #0f0f0f; border-radius: 12px; padding: 14px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.5; overflow-x: auto; }
+  .coffre .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #coffre-confirm { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 8; place-items: center; padding: 16px; }
+  #coffre-confirm.on { display: grid; }
+  #coffre-confirm form { width: min(460px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #coffre-confirm h1 { font-size: 18px; margin: 0; }
+  #coffre-confirm p { margin: 0; line-height: 1.45; }
+  #coffre-confirm .hint { color: #9a9a9a; font-size: 13px; }
+  #coffre-confirm-error { color: #ff8a8a; font-size: 14px; }
+  #coffre-confirm-error:empty { display: none; }
+  #coffre-go { background: #3a2424; color: #ffb3a6; }
+  #coffre-go:disabled { background: #555; color: #bbb; }
+  @media (max-width: 560px) {
+    .coffre { gap: 12px; }
+    .coffre .add, .coffre .back, .coffre .ghost, .coffre .danger { width: 100%; }
+    .coffre .file { flex-wrap: wrap; align-items: flex-start; }
+    .coffre .file .danger { margin-left: auto; }
+    #coffre-confirm { padding: 0; align-items: end; }
+    #coffre-confirm form { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    #coffre-confirm .actions { flex-direction: column-reverse; }
+    #coffre-confirm .actions button { width: 100%; min-height: 44px; }
+  }
   .backups { max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
   .backups p { margin: 0; line-height: 1.45; }
   .backups .now { border: 0; border-radius: 999px; background: #f3f3f3; color: #111; padding: 10px 16px; min-height: 44px; justify-self: start; }
@@ -772,6 +814,18 @@
     <div class="actions">
       <button type="button" id="backup-cancel">Annuler</button>
       <button class="primary" type="submit" id="backup-go">Restaurer</button>
+    </div>
+  </form>
+</div>
+<div id="coffre-confirm">
+  <form id="coffre-confirm-form">
+    <h1>Supprimer ce fichier ?</h1>
+    <p id="coffre-confirm-text"></p>
+    <p class="hint">Il sera effacé du coffre. Cette suppression est définitive.</p>
+    <p id="coffre-confirm-error"></p>
+    <div class="actions">
+      <button type="button" id="coffre-cancel">Annuler</button>
+      <button type="submit" id="coffre-go">Supprimer</button>
     </div>
   </form>
 </div>
@@ -1630,6 +1684,7 @@ function paintSide() {
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
     (isOwner() ? '<button class="new" id="open-vault" type="button">Coffre</button>' : '') +
+    (isOwner() ? '<button class="new" id="open-coffre" type="button">Fichiers confidentiels</button>' : '') +
     (isOwner() ? '<button class="new" id="open-backups" type="button">Sauvegardes</button>' : '') +
     (isOwner() ? '<button class="new" id="open-machines" type="button">Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
@@ -1683,6 +1738,7 @@ function bindSide() {
   bind("#open-library", "onclick", () => () => showLibrary());
   bind("#open-connectors", "onclick", () => () => showConnectors());
   bind("#open-vault", "onclick", () => () => showVault());
+  bind("#open-coffre", "onclick", () => () => showCoffre());
   bind("#open-backups", "onclick", () => () => showBackups());
   bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
@@ -1878,6 +1934,203 @@ async function showVault() {
     };
   });
 }
+let coffreFiles = [];
+let coffreChosen = "";
+let coffreBusy = false;
+function closeCoffreConfirm() {
+  coffreChosen = "";
+  const box = document.getElementById("coffre-confirm");
+  if (!box) return;
+  box.className = "";
+  const error = document.getElementById("coffre-confirm-error");
+  if (error) error.textContent = "";
+  const go = document.getElementById("coffre-go");
+  if (go) { go.disabled = false; go.textContent = "Supprimer"; }
+}
+function askCoffreDelete(item) {
+  if (!item || coffreBusy) return;
+  coffreChosen = item.id;
+  document.getElementById("coffre-confirm-text").textContent = "« " + item.name + " » sera supprimé du coffre.";
+  document.getElementById("coffre-confirm-error").textContent = "";
+  const go = document.getElementById("coffre-go");
+  go.disabled = false;
+  go.textContent = "Supprimer";
+  document.getElementById("coffre-confirm").className = "on";
+  document.getElementById("coffre-cancel").focus();
+}
+function coffreFileUrl(id, inline) {
+  return "/v1/coffre/file?id=" + encodeURIComponent(id) + (inline ? "&inline=1" : "");
+}
+async function downloadCoffre(item) {
+  let res;
+  try {
+    res = await fetch(coffreFileUrl(item.id, false));
+  } catch (problem) {
+    toast("Le téléchargement a échoué.");
+    return;
+  }
+  if (!res.ok) {
+    let message = "Le téléchargement a échoué.";
+    try {
+      const data = await res.json();
+      if (data.error) message = data.error;
+    } catch (error) { /* le corps n'est pas du texte JSON */ }
+    toast(message);
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = item.name || "fichier";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+async function showCoffre(openId) {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "coffre", id: typeof openId === "string" ? openId : ""};
+  paintPauseBanner();
+  paintSendMode();
+  document.getElementById("title").textContent = "Fichiers confidentiels";
+  let data = {};
+  try {
+    data = await api("/v1/coffre");
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    data = {error: "Le coffre n’a pas pu être ouvert."};
+  }
+  if (view.kind !== "coffre") return;
+  if (data.error) {
+    log.innerHTML = '<div class="empty"><div><h1>Fichiers confidentiels</h1><p class="muted">' + escapeHtml(data.error) + '</p></div></div>';
+    return;
+  }
+  coffreFiles = data.files || [];
+  const opened = view.id ? coffreFiles.find((item) => item.id === view.id) : null;
+  if (view.id && !opened) toast("Ce fichier n’existe plus.");
+  if (opened) { await paintCoffreFile(opened); return; }
+  paintCoffreList();
+}
+function paintCoffreList() {
+  const rows = coffreFiles.map((item) => {
+    const thumb = (item.type || "").startsWith("image/")
+      ? '<span class="thumb"><img alt="" src="' + coffreFileUrl(item.id, true) + '"></span>'
+      : '<span class="thumb" aria-hidden="true">' + fileIcon(item) + '</span>';
+    return '<div class="file">' +
+      '<button type="button" class="open" data-coffre-open="' + escapeHtml(item.id) + '">' + thumb +
+      '<span class="grow"><span class="name">' + escapeHtml(item.name) + '</span><br><span class="meta">' +
+      escapeHtml(formatSize(item.size)) + " · " + escapeHtml(formatWhen(item.created)) + "</span></span></button>" +
+      '<button type="button" class="danger" data-coffre-del="' + escapeHtml(item.id) + '">Supprimer</button></div>';
+  }).join("");
+  log.innerHTML = '<div class="coffre">' +
+    '<p class="muted">Les photos et les fichiers déposés ici sont chiffrés sur cet ordinateur. Toi seul peux les voir, les télécharger ou les supprimer. Ils ne partent ni dans une sauvegarde en clair, ni vers le modèle.</p>' +
+    '<div class="bar"><span class="grow muted">' + (coffreFiles.length ? coffreFiles.length + (coffreFiles.length > 1 ? " fichiers" : " fichier") : "Aucun fichier") + '</span>' +
+    '<button type="button" class="add" id="coffre-add">Ajouter</button></div>' +
+    '<input id="coffre-input" type="file" multiple hidden aria-label="Choisir une photo ou un fichier">' +
+    (rows || '<p class="muted">Aucune photo ni fichier pour l’instant. Ajoute-en avec « Ajouter ».</p>') +
+    '</div>';
+  document.getElementById("coffre-add").onclick = () => {
+    const input = document.getElementById("coffre-input");
+    input.value = "";
+    input.click();
+  };
+  document.getElementById("coffre-input").onchange = () => uploadCoffreFiles(document.getElementById("coffre-input").files);
+  log.querySelectorAll("[data-coffre-open]").forEach((button) => {
+    button.onclick = () => showCoffre(button.dataset.coffreOpen);
+  });
+  log.querySelectorAll("[data-coffre-del]").forEach((button) => {
+    button.onclick = (event) => {
+      event.stopPropagation();
+      askCoffreDelete(coffreFiles.find((entry) => entry.id === button.dataset.coffreDel));
+    };
+  });
+}
+async function paintCoffreFile(item) {
+  let preview = {};
+  try {
+    preview = await api("/v1/coffre/preview?id=" + encodeURIComponent(item.id));
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    preview = {error: "Ce fichier n’a pas pu être ouvert."};
+  }
+  if (view.kind !== "coffre" || view.id !== item.id) return;
+  const file = preview.file || {};
+  let body = '<p class="muted">Pas d’aperçu pour ce type de fichier. Télécharge-le pour l’ouvrir.</p>';
+  if (preview.error) body = '<p class="muted">' + escapeHtml(preview.error) + '</p>';
+  else if (file.kind === "image") body = '<img alt="' + escapeHtml(item.name) + '" src="' + coffreFileUrl(item.id, true) + '">';
+  else if (file.kind === "text") {
+    body = '<pre>' + escapeHtml(file.text || "") + '</pre>' +
+      (file.truncated ? '<p class="muted">Aperçu limité au début du fichier. Télécharge-le pour le lire en entier.</p>' : "");
+  }
+  log.innerHTML = '<div class="coffre">' +
+    '<div class="bar"><button type="button" class="back" id="coffre-back">Retour</button>' +
+    '<span class="grow"><span class="name">' + escapeHtml(item.name) + '</span><br><span class="meta">' +
+    escapeHtml(formatSize(item.size)) + " · " + escapeHtml(formatWhen(item.created)) + '</span></span></div>' +
+    '<div class="preview">' + body +
+    '<div class="actions"><button type="button" class="ghost" id="coffre-download">Télécharger</button>' +
+    '<button type="button" class="danger" id="coffre-delete">Supprimer</button></div></div></div>';
+  document.getElementById("coffre-back").onclick = () => showCoffre();
+  document.getElementById("coffre-download").onclick = () => downloadCoffre(item);
+  document.getElementById("coffre-delete").onclick = () => askCoffreDelete(item);
+}
+async function uploadCoffreFiles(list) {
+  const files = Array.from(list || []);
+  if (!files.length) return;
+  const button = document.getElementById("coffre-add");
+  if (button) { button.disabled = true; button.textContent = "Envoi…"; }
+  let added = 0;
+  const problems = [];
+  for (const file of files) {
+    if (file.size > 10 * 1024 * 1024) { problems.push("« " + file.name + " » dépasse 10 Mo."); continue; }
+    if (!file.size) { problems.push("« " + file.name + " » est vide."); continue; }
+    try {
+      const content = await readAsBase64(file);
+      const result = await api("/v1/coffre", {name: file.name, content});
+      if (result.error) problems.push("« " + file.name + " » : " + result.error);
+      else added += 1;
+    } catch (problem) {
+      if (problem.message === "auth") return;
+      problems.push("« " + file.name + " » n’a pas pu être envoyé.");
+    }
+  }
+  if (problems.length) toast(problems[0]);
+  else if (added) toast(added > 1 ? added + " fichiers ajoutés. Ils sont chiffrés." : "Fichier ajouté. Il est chiffré.");
+  if (view.kind === "coffre") await showCoffre();
+}
+document.getElementById("coffre-cancel").onclick = () => closeCoffreConfirm();
+document.getElementById("coffre-confirm").onclick = (event) => {
+  if (event.target.id === "coffre-confirm") closeCoffreConfirm();
+};
+document.getElementById("coffre-confirm").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeCoffreConfirm();
+});
+document.getElementById("coffre-confirm-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const id = coffreChosen;
+  if (!id || coffreBusy) return;
+  coffreBusy = true;
+  const go = document.getElementById("coffre-go");
+  go.disabled = true;
+  go.textContent = "Suppression…";
+  let result = {};
+  try { result = await api("/v1/coffre/delete", {id}); }
+  catch (problem) { result = {error: problem.message === "auth" ? "" : "La suppression n’a pas abouti."}; }
+  coffreBusy = false;
+  go.disabled = false;
+  go.textContent = "Supprimer";
+  if (result.error) {
+    document.getElementById("coffre-confirm-error").textContent = result.error;
+    if (result.error) toast(result.error);
+    return;
+  }
+  closeCoffreConfirm();
+  toast("Fichier supprimé.");
+  if (view.kind === "coffre") await showCoffre();
+};
 let backupChosen = "";
 let backupsBusy = false;
 function closeBackupConfirm() {
@@ -3124,8 +3377,8 @@ function paintSendMode() {
   const row = document.getElementById("send-mode-row");
   const button = document.getElementById("send-mode");
   const note = document.getElementById("editing-note");
-  row.hidden = view.kind === "room" || view.kind === "backups";
-  document.getElementById("composer").hidden = view.kind === "backups";
+  row.hidden = view.kind === "room" || view.kind === "backups" || view.kind === "coffre";
+  document.getElementById("composer").hidden = view.kind === "backups" || view.kind === "coffre";
   const draft = sendMode() === "draft";
   button.className = draft ? "draft" : "";
   button.innerHTML = (draft ? "✎ Brouillon avant envoi" : "Envoi direct") + ' <span class="caret" aria-hidden="true">▾</span>';

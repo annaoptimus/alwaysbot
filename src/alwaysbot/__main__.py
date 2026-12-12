@@ -677,6 +677,48 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/vault":
                 self._send(200, {"secrets": bot.vault.public_list()})
                 return
+            if path == "/v1/coffre":
+                try:
+                    files = bot.coffre.public_list()
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                self._send(200, {"files": files}, headers={"Cache-Control": "no-store"})
+                return
+            if path == "/v1/coffre/preview":
+                file_id = (parse_qs(query).get("id") or [""])[0]
+                try:
+                    self._send(200, {"file": bot.coffre.preview(file_id)}, headers={"Cache-Control": "no-store"})
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)})
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                return
+            if path == "/v1/coffre/file":
+                params = parse_qs(query)
+                file_id = (params.get("id") or [""])[0]
+                inline = (params.get("inline") or [""])[0] == "1"
+                try:
+                    payload = bot.coffre.read(file_id)
+                    info = bot.coffre.get_info(file_id)
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                mime = info["type"]
+                if inline and mime in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
+                    disposition = _download_name(info["name"]).replace("attachment;", "inline;", 1)
+                else:
+                    disposition = _download_name(info["name"])
+                    mime = "application/octet-stream"
+                self._send(200, payload, mime, {
+                    "Content-Disposition": disposition,
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "no-store",
+                })
+                return
             if path == "/v1/backups":
                 self._send(200, {"backups": list_backups(backup_dest), "every": "une fois par jour"})
                 return
@@ -1256,6 +1298,25 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(404, {"error": "Ce secret n'existe pas."})
                         return
                     self._send(200, {"ok": True, "secrets": bot.vault.public_list()})
+                    return
+                if path == "/v1/coffre":
+                    try:
+                        saved = bot.coffre.put_base64(str(body.get("name") or ""), str(body.get("content") or ""))
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"ok": True, "file": saved}, headers={"Cache-Control": "no-store"})
+                    return
+                if path == "/v1/coffre/delete":
+                    if not bot.coffre.delete(str(body.get("id") or "")):
+                        self._send(404, {"error": "Ce fichier n'existe plus."})
+                        return
+                    try:
+                        files = bot.coffre.public_list()
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"ok": True, "files": files}, headers={"Cache-Control": "no-store"})
                     return
                 if path == "/v1/connectors/disconnect":
                     connectors.disconnect(str(body.get("id") or ""))
