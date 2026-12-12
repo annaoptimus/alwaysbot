@@ -12,6 +12,7 @@ from pathlib import Path
 
 from alwaysbot import skills as skill_catalog
 from alwaysbot.datalock import GatedLock, hold
+from alwaysbot.journal import Journal
 from alwaysbot.diagnosis import (
     GAVE_UP,
     INCONSISTENT_AFTER,
@@ -94,6 +95,16 @@ def project_role(member: dict | None) -> str:
     if role == MANAGER:
         return MANAGER
     return COLLABORATOR
+
+
+def role_label(role: str) -> str:
+    """The role as the screen says it: Propriétaire, Manager, Collaborateur."""
+    key = project_role({"role": role})
+    if key == "owner":
+        return "Propriétaire"
+    if key == MANAGER:
+        return "Manager"
+    return "Collaborateur"
 try:
     BRUSSELS = ZoneInfo("Europe/Brussels")
 except Exception:  # no time zone data on this machine
@@ -312,7 +323,7 @@ class Studio:
         chat = self.chat(chat_id)
         return str(chat.get("bot_id") or "") if chat else ""
 
-    def record_spend(self, bot_id: str, usage: dict | None, now: float | None = None) -> dict | None:
+    def record_spend(self, bot_id: str, usage: dict | None, now: float | None = None, model: str = "", actor: str = "") -> dict | None:
         """Add the tokens of one reply to the bot's spending of the current month."""
         if not bot_id or not isinstance(usage, dict) or not usage.get("calls"):
             return None
@@ -321,6 +332,7 @@ class Studio:
             bot = next((b for b in data["bots"] if b["id"] == bot_id), None)
             if bot is None:
                 return None
+            before = self._spend_info(bot, now)["level"]
             month = self._month(now)
             spend = bot.get("spend") if isinstance(bot.get("spend"), dict) else {}
             if spend.get("month") != month:
@@ -334,7 +346,9 @@ class Studio:
                 spend[target] = int(spend.get(target) or 0) + value
             bot["spend"] = spend
             self._write(data)
-            return self._spend_info(bot, now)
+            info = self._spend_info(bot, now)
+            self._log_spend(data, bot, usage, model, actor, info, before)
+            return info
 
     def set_spend_limit(self, bot_id: str, limit) -> dict:
         """Set the monthly token ceiling of a bot. 0 means no ceiling, None goes back to the default."""
@@ -363,6 +377,259 @@ class Studio:
                 bot["spend_limit"] = limit
             self._write(data)
             return dict(bot, spending=self._spend_info(bot))
+
+    # ---- Journal : invitations, dépenses, envois ------------------------
+
+    def _journal(self) -> Journal:
+        path = self.path.parent / "journal.json"
+        found = getattr(self, "_journal_box", None)
+        if found is None or found.path != path:
+            found = Journal(path)
+            self._journal_box = found
+        return found
+
+    def _journal_add(self, entry: dict) -> None:
+        """Record one event. A failure here must not undo the action itself."""
+        try:
+            self._journal().add(entry)
+        except Exception:
+            return
+
+    def _journal_actor_name(self, data: dict, actor: str) -> str:
+        actor = self.identity(actor)
+        if actor == OWNER:
+            return "Propriétaire"
+        for project in data.get("projects") or []:
+            member = self._member(project, actor)
+            if member and member.get("name"):
+                return str(member["name"])
+        return actor or "Quelqu'un"
+
+    @staticmethod
+    def _call_tokens(usage: dict) -> tuple[int, int, int]:
+        try:
+            prompt = max(0, int(usage.get("prompt_tokens") or 0))
+        except (TypeError, ValueError):
+            prompt = 0
+        try:
+            completion = max(0, int(usage.get("completion_tokens") or 0))
+        except (TypeError, ValueError):
+            completion = 0
+        try:
+            total = max(0, int(usage.get("total_tokens") or 0))
+        except (TypeError, ValueError):
+            total = 0
+        if not total:
+            total = prompt + completion
+        return prompt, completion, total
+
+    @staticmethod
+    def _call_cost(usage: dict):
+        for key in ("cost", "total_cost", "cost_usd"):
+            raw = usage.get(key)
+            if raw is None or isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                continue
+            number = float(raw)
+            if number > 0 and number < 1_000_000_000:
+                return round(number, 6)
+        return None
+
+    @staticmethod
+    def _grouped(number: int) -> str:
+        return f"{int(number):,}".replace(",", " ")
+
+    def _log_spend(self, data: dict, bot: dict, usage: dict, model: str, actor: str, info: dict, before: str) -> None:
+        prompt, completion, total = self._call_tokens(usage)
+        try:
+            calls = max(1, int(usage.get("calls") or 1))
+        except (TypeError, ValueError):
+            calls = 1
+        cost = self._call_cost(usage)
+        name = str(bot.get("name") or "Un bot")
+        model_name = " ".join(str(model or "").split())
+        who = self._journal_actor_name(data, actor) if str(actor or "").strip() else ""
+        parts = [part for part in (who, name, model_name, self._grouped(total) + " tokens") if part]
+        if calls > 1:
+            parts.append(str(calls) + " appels")
+        if cost is not None:
+            parts.append(("%g" % cost).replace(".", ","))
+        if usage.get("estimated_calls"):
+            parts.append("estimé")
+        entry = {
+            "kind": "spend",
+            "action": "call",
+            "actor": self.identity(actor) if str(actor or "").strip() else "",
+            "actor_name": who,
+            "summary": " · ".join(parts),
+            "bot_id": str(bot.get("id") or ""),
+            "bot": name,
+            "model": model_name,
+            "tokens": total,
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "calls": calls,
+            "estimated": bool(usage.get("estimated_calls")),
+            "level": info.get("level") or "ok",
+            "month_tokens": int(info.get("tokens") or 0),
+            "limit": int(info.get("limit") or 0),
+        }
+        if cost is not None:
+            entry["cost"] = cost
+        self._journal_add(entry)
+        level = info.get("level") or "ok"
+        if level in ("over", "warn") and level != before:
+            if level == "over":
+                text = "Avertissement : " + name + " a dépassé son plafond (" + self._grouped(info["tokens"]) + " / " + self._grouped(info["limit"]) + " tokens)."
+            else:
+                text = "Avertissement : " + name + " a atteint " + str(info.get("percent") or 0) + " % de son plafond (" + self._grouped(info["tokens"]) + " / " + self._grouped(info["limit"]) + " tokens)."
+            self._journal_add({
+                "kind": "spend",
+                "action": "warn",
+                "actor": entry["actor"],
+                "actor_name": who,
+                "summary": text,
+                "bot_id": entry["bot_id"],
+                "bot": name,
+                "model": model_name,
+                "tokens": int(info.get("tokens") or 0),
+                "level": level,
+                "limit": int(info.get("limit") or 0),
+                "percent": int(info.get("percent") or 0),
+                "month_tokens": int(info.get("tokens") or 0),
+            })
+
+    def _log_invite(self, data: dict, project: dict, actor: str, action: str, member: dict, role_before: str = "", role_after: str = "", how: str = "") -> None:
+        actor_id = self.identity(actor)
+        actor_name = self._journal_actor_name(data, actor_id)
+        who = str(member.get("name") or member.get("id") or "")
+        who_id = str(member.get("id") or "")
+        project_name = str(project.get("name") or "")
+        if action == "create":
+            summary = actor_name + " a invité " + who + " sur " + project_name + " (" + role_label(member.get("role") or "") + ")."
+        elif action == "reject":
+            summary = actor_name + " a rejeté " + who + " du projet " + project_name + "."
+        elif action == "role":
+            summary = actor_name + " a changé le rôle de " + who + " sur " + project_name + " : " + role_label(role_before) + " → " + role_label(role_after) + "."
+        elif action == "accept":
+            via = "par son lien" if how == "lien" else "par son email"
+            summary = who + " a ouvert son accès au projet " + project_name + ", " + via + "."
+            actor_id = who_id or actor_id
+            actor_name = who or actor_name
+        else:
+            summary = who + " a ouvert son accès au projet " + project_name + "."
+            actor_id = who_id or actor_id
+            actor_name = who or actor_name
+            action = "open"
+        self._journal_add({
+            "kind": "invite",
+            "action": action,
+            "actor": actor_id,
+            "actor_name": actor_name,
+            "summary": summary,
+            "project_id": str(project.get("id") or ""),
+            "project": project_name,
+            "who": who,
+            "who_id": who_id,
+            "role": role_label(role_after or member.get("role") or ""),
+            "role_before": role_label(role_before) if role_before else "",
+            "role_after": role_label(role_after) if role_after else "",
+            "how": how if how in ("lien", "email", "projet") else "",
+        })
+
+    def note_invite_opened(self, actor: str, how: str = "email") -> None:
+        """An invited email just signed in: that opens their access on each project."""
+        actor = self.identity(actor)
+        if not actor or actor == OWNER:
+            return
+        with self.lock:
+            data = self._read()
+            for project in data["projects"]:
+                member = self._member(project, actor)
+                if member is None or project_role(member) == "owner":
+                    continue
+                self._log_invite(data, project, actor, "accept", member, how=how if how == "email" else "email")
+
+    def note_send(self, actor: str, chat_id: str, via: str, chars: int = 0, connector: str = "") -> None:
+        """A message was actually sent: direct, a draft after validation, or a connector."""
+        via = via if via in ("direct", "draft", "connector") else "direct"
+        with self.lock:
+            data = self._read()
+            chat = next((c for c in data["chats"] if c["id"] == chat_id), None)
+            bot_name = ""
+            bot_id = ""
+            project_id = ""
+            project_name = ""
+            if chat:
+                bot_id = str(chat.get("bot_id") or "")
+                bot = next((b for b in data["bots"] if b["id"] == bot_id), None)
+                bot_name = str(bot.get("name") or "") if bot else ""
+                project_id = str(chat.get("project_id") or "")
+                project = next((p for p in data["projects"] if p["id"] == project_id), None)
+                project_name = str(project.get("name") or "") if project else ""
+            actor_id = self.identity(actor)
+            actor_name = self._journal_actor_name(data, actor_id)
+            if via == "connector":
+                service = {"gmail": "Gmail", "slack": "Slack", "drive": "Drive", "calendar": "Agenda", "github": "GitHub"}.get(str(connector or "").lower(), "")
+                summary = actor_name + " a envoyé via " + (service or "un connecteur")
+            elif via == "draft":
+                summary = actor_name + " a envoyé un brouillon"
+            else:
+                summary = actor_name + " a envoyé un message"
+            # The discussion title is often the start of the message. It stays out of the journal.
+            if bot_name and via != "connector":
+                summary += " · " + bot_name
+            if project_name:
+                summary += " · " + project_name
+            try:
+                count = max(0, int(chars or 0))
+            except (TypeError, ValueError):
+                count = 0
+            self._journal_add({
+                "kind": "send",
+                "action": via,
+                "actor": actor_id,
+                "actor_name": actor_name,
+                "summary": summary,
+                "chat_id": str(chat_id or ""),
+                "bot_id": bot_id,
+                "bot": bot_name,
+                "project_id": project_id,
+                "project": project_name,
+                "chars": count,
+                "connector": str(connector or "").lower() if via == "connector" else "",
+            })
+
+    def journal_scope(self, actor: str) -> set[str] | None:
+        """None: the owner sees everything. A set: projects whose invitations a manager may see."""
+        actor = self.identity(actor)
+        if actor == OWNER:
+            return None
+        data = self._read()
+        allowed = set()
+        for project in data["projects"]:
+            if project_role(self._member(project, actor)) in ("owner", MANAGER):
+                allowed.add(project["id"])
+        return allowed
+
+    def journal_feed(self, actor: str, kind: str = "", project_id: str = "") -> dict:
+        """The journal this person is allowed to read. A collaborator is refused."""
+        scope = self.journal_scope(actor)
+        if scope is not None and not scope:
+            raise PermissionError("Le journal est réservé au propriétaire.")
+        project_id = str(project_id or "")
+        if project_id and scope is not None and project_id not in scope:
+            raise PermissionError("Le journal est réservé au propriétaire.")
+        kind = kind if kind in ("invite", "spend", "send") else ""
+        if scope is None:
+            entries = self._journal().entries(kind, project_id)
+        else:
+            entries = [
+                item for item in self._journal().entries("invite", project_id)
+                if item.get("project_id") in scope
+            ]
+            if kind and kind != "invite":
+                entries = []
+        return {"entries": entries[:200], "kind": kind, "project": project_id}
 
     def set_skills(self, bot_id: str, ids) -> dict:
         with self.lock:
@@ -759,11 +1026,15 @@ class Studio:
             session = secrets.token_urlsafe(32)
             data.setdefault("invite_sessions", {})[session] = {"member_id": member_id, "invite": token}
             # keep the project id so a rejection can drop this session
+            opened = None
             for project in data["projects"]:
                 for member in project.get("members") or []:
                     if member.get("id") == member_id and member.get("invite_token") == token:
                         data["invite_sessions"][session]["project_id"] = project["id"]
+                        opened = (project, member)
             self._write(data)
+            if opened:
+                self._log_invite(data, opened[0], member_id, "accept", opened[1], how="lien")
             return session
 
     def invite_session_member(self, session: str) -> str | None:
@@ -815,6 +1086,7 @@ class Studio:
                 member["invite_token"] = secrets.token_urlsafe(18)
             project["members"].append(member)
             self._write(data)
+            self._log_invite(data, project, actor, "create", member)
             return dict(member)
 
     def remove_member(self, project_id: str, actor: str, member_id: str) -> None:
@@ -839,6 +1111,7 @@ class Studio:
                 if not (who.get("project_id") == project_id and who.get("member_id") == target["id"])
             }
             self._write(data)
+            self._log_invite(data, project, self.identity(actor), "reject", target)
 
     def set_member_role(self, project_id: str, actor: str, member_id: str, role: str) -> dict:
         """The owner makes a member Manager or Collaborator. Nobody else changes roles, and nobody changes the owner's."""
@@ -858,8 +1131,10 @@ class Studio:
                 wanted = COLLABORATOR
             if wanted not in (MANAGER, COLLABORATOR):
                 raise ValueError("Le rôle doit être Manager ou Collaborateur.")
+            before = project_role(target)
             target["role"] = wanted
             self._write(data)
+            self._log_invite(data, project, self.identity(actor), "role", target, role_before=before, role_after=wanted)
             return dict(target)
 
     def add_project_memory(self, project_id: str, actor: str, text: str) -> list[str]:
@@ -929,6 +1204,7 @@ class Studio:
                 if member.get("status") != "actif":
                     member["status"] = "actif"
                     self._write(data)
+                    self._log_invite(data, project, actor, "open", member, how="projet")
             for chat in reversed(data["chats"]):
                 if (
                     chat.get("member") == actor
@@ -1983,11 +2259,14 @@ class Studio:
             changed = project_id not in (data.get("rooms") or {})
             project, member, room = self._room(data, project_id, actor)
             data.setdefault("rooms", {})[project_id] = room
-            if member.get("status") != "actif":
+            opened = member.get("status") != "actif"
+            if opened:
                 member["status"] = "actif"
                 changed = True
             if changed:
                 self._write(data)
+            if opened:
+                self._log_invite(data, project, self.identity(actor), "open", member, how="projet")
             return self._room_public(data, project, room, actor)
 
     def _clean_room_text(self, text: str) -> str:
@@ -2019,7 +2298,8 @@ class Studio:
                 "at": int(time.time()),
                 "mentions": mentions,
             }
-            if member.get("status") != "actif":
+            opened = member.get("status") != "actif"
+            if opened:
                 member["status"] = "actif"
             pending: list[str] = []
             if parent:
@@ -2039,6 +2319,8 @@ class Studio:
                 pending.append(target["id"])
             data.setdefault("rooms", {})[project_id] = room
             self._write(data)
+            if opened:
+                self._log_invite(data, project, actor_id, "open", member, how="projet")
             return self._room_public(data, project, room, actor), pending
 
     def room_claim(self, project_id: str, root_id: str) -> dict | None:
@@ -2067,7 +2349,7 @@ class Studio:
                 job["busy"] = True
                 job["busy_since"] = time.time()
                 self._write(data)
-                claimed = {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id}
+                claimed = {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id, "author": ask.get("author") or ""}
                 if job.get("from"):
                     claimed["from"] = job["from"]
                     claimed["depth"] = int(job.get("depth") or 1)

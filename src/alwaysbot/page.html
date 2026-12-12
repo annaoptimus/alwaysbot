@@ -719,10 +719,31 @@
   #backup-confirm .hint { color: #9a9a9a; font-size: 13px; }
   #backup-confirm-error { color: #ff8a8a; font-size: 14px; }
   #backup-confirm-error:empty { display: none; }
+  .journal { max-width: 760px; margin: 0 auto; display: grid; gap: 10px; }
+  .journal .lead { margin: 0; color: #9a9a9a; font-size: 14px; line-height: 1.45; }
+  .journal-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .journal-filters button { border: 1px solid #2c2c2c; background: #141414; color: #cfcfcf; border-radius: 999px; padding: 6px 12px; font-size: 13px; min-height: 36px; }
+  .journal-filters button.on { background: #f3f3f3; border-color: #f3f3f3; color: #000; }
+  .journal-filters button:hover, .journal-filters button:focus-visible { outline: none; border-color: #555; }
+  .journal-filters button.on:hover { border-color: #f3f3f3; }
+  .journal-scope { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .journal-scope button { border: 0; background: #222; color: #eee; border-radius: 999px; padding: 6px 12px; font-size: 13px; min-height: 36px; }
+  .journal-scope button:hover { background: #2c2c2c; }
+  .je { background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 12px 14px; display: grid; gap: 4px; }
+  .je .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .je .kind { font-size: 12px; border-radius: 999px; padding: 3px 8px; background: #222; color: #e8e8e8; white-space: nowrap; }
+  .je .kind.invite { color: #d0c4ff; }
+  .je .kind.spend { color: #f5d99a; }
+  .je .kind.warn, .je .kind.over { color: #ffb3a8; }
+  .je .kind.send { color: #9be3bd; }
+  .je .when { color: #9a9a9a; font-size: 13px; margin-left: auto; }
+  .je .sum { line-height: 1.45; overflow-wrap: anywhere; }
   @media (max-width: 560px) {
     .backups .now, .bk-restore { width: 100%; }
     .bk { flex-wrap: wrap; align-items: flex-start; }
     .bk .kind { order: -1; }
+    .je .when { margin-left: 0; }
+    .journal-filters button, .journal-scope button { padding: 8px 12px; }
     #backup-confirm { padding: 0; align-items: end; }
     #backup-confirm form { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     #backup-confirm .actions { flex-direction: column-reverse; }
@@ -1976,6 +1997,7 @@ function paintSide() {
     (isOwner() ? '<button class="new' + onNav("vault") + '" id="open-vault" type="button"' + (onNav("vault") ? ' aria-current="page"' : '') + '>Coffre</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("coffre") + '" id="open-coffre" type="button"' + (onNav("coffre") ? ' aria-current="page"' : '') + '>Fichiers confidentiels</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("backups") + '" id="open-backups" type="button"' + (onNav("backups") ? ' aria-current="page"' : '') + '>Sauvegardes</button>' : '') +
+    (isOwner() ? '<button class="new' + onNav("journal") + '" id="open-journal" type="button"' + (onNav("journal") ? ' aria-current="page"' : '') + '>Journal</button>' : '') +
     (isOwner() ? '<button class="new' + onNav("machines") + '" id="open-machines" type="button"' + (onNav("machines") ? ' aria-current="page"' : '') + '>Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
@@ -2037,6 +2059,7 @@ function bindSide() {
   bind("#open-vault", "onclick", () => () => showVault());
   bind("#open-coffre", "onclick", () => () => showCoffre());
   bind("#open-backups", "onclick", () => () => showBackups());
+  bind("#open-journal", "onclick", () => () => showJournal(""));
   bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
   bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
@@ -2100,6 +2123,7 @@ function bindSide() {
       const canInvite = own || project.mine === "manager";
       showPop(event, [
         ...(canInvite ? [{label: "Inviter", run: () => openShare(project.id)}] : []),
+        ...(own || project.mine === "manager" ? [{label: "Journal", run: () => showJournal(project.id)}] : []),
         {label: "Pièce commune", run: () => openRoom(project.id)},
         {label: "Membres et mémoire", run: () => openShare(project.id)},
         ...(own ? [
@@ -2450,6 +2474,77 @@ function askRestore(item) {
   document.getElementById("backup-go").disabled = false;
   document.getElementById("backup-confirm").className = "on";
   document.getElementById("backup-cancel").focus();
+}
+let journalKind = "";
+let journalProject = "";
+const JOURNAL_FILTERS = [
+  {id: "", label: "Tout"},
+  {id: "invite", label: "Invitations"},
+  {id: "spend", label: "Dépenses"},
+  {id: "send", label: "Envois"},
+];
+function journalKindLabel(entry) {
+  if (entry.action === "warn") return "Avertissement";
+  if (entry.kind === "invite") return "Invitation";
+  if (entry.kind === "spend") return "Dépense";
+  return "Envoi";
+}
+async function showJournal(projectId) {
+  if (typeof projectId === "string") journalProject = projectId;
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "journal", id: journalProject};
+  paintPauseBanner();
+  paintSendMode();
+  document.getElementById("title").textContent = "Journal";
+  const params = new URLSearchParams();
+  if (journalKind) params.set("kind", journalKind);
+  if (journalProject) params.set("project", journalProject);
+  const query = params.toString();
+  let data = {};
+  try {
+    data = await api("/v1/journal" + (query ? "?" + query : ""));
+  } catch (problem) {
+    if (problem.message === "auth") return;
+    data = {error: "Le journal n'a pas pu être lu."};
+  }
+  if (view.kind !== "journal") return;
+  const project = journalProject ? (studio.projects || []).find((item) => item.id === journalProject) : null;
+  const filters = JOURNAL_FILTERS.map((item) =>
+    '<button type="button" data-journal-kind="' + item.id + '"' + (journalKind === item.id ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + item.label + '</button>'
+  ).join("");
+  const scope = journalProject
+    ? '<div class="journal-scope"><span class="muted">' + escapeHtml(project ? project.name : "Ce projet") + '</span><button type="button" id="journal-all">Tout le journal</button></div>'
+    : "";
+  if (data.error) {
+    log.innerHTML = '<div class="journal"><p class="lead">' + escapeHtml(data.error) + '</p>' + scope + '<div class="journal-filters" role="group" aria-label="Filtrer le journal">' + filters + '</div></div>';
+  } else {
+    const entries = data.entries || [];
+    const rows = entries.map((entry) => {
+      const kindClass = entry.kind + (entry.action === "warn" || entry.level === "over" ? " warn" : "");
+      return '<article class="je">' +
+        '<div class="top"><span class="kind ' + kindClass + '">' + journalKindLabel(entry) + '</span>' +
+        '<span class="when">' + escapeHtml(entry.when || "") + '</span></div>' +
+        '<div class="sum">' + escapeHtml(entry.summary || "") + '</div></article>';
+    }).join("");
+    const empty = journalKind ? "Rien dans cette catégorie." : "Rien dans le journal pour l’instant.";
+    log.innerHTML = '<div class="journal">' +
+      '<p class="lead">Qui a invité, dépensé ou envoyé, avec l’heure. Le texte des messages et les secrets n’y sont pas.</p>' +
+      scope +
+      '<div class="journal-filters" role="group" aria-label="Filtrer le journal">' + filters + '</div>' +
+      (rows || '<p class="muted">' + empty + '</p>') +
+      '</div>';
+  }
+  log.querySelectorAll("[data-journal-kind]").forEach((button) => {
+    button.onclick = () => {
+      journalKind = button.dataset.journalKind || "";
+      showJournal();
+    };
+  });
+  const all = document.getElementById("journal-all");
+  if (all) all.onclick = () => { journalProject = ""; showJournal(); };
 }
 async function showBackups() {
   leaveRoom();
@@ -3699,7 +3794,7 @@ function paintSendMode() {
   const row = document.getElementById("send-mode-row");
   const button = document.getElementById("send-mode");
   const note = document.getElementById("editing-note");
-  const quiet = view.kind === "backups" || view.kind === "coffre";
+  const quiet = view.kind === "backups" || view.kind === "coffre" || view.kind === "journal";
   row.hidden = view.kind === "room" || quiet;
   document.getElementById("composer").hidden = quiet;
   const dock = document.getElementById("dock");

@@ -76,6 +76,21 @@ def note_usage(usage, messages: list[dict], message) -> None:
     meter["prompt_tokens"] += prompt
     meter["completion_tokens"] += completion
     meter["total_tokens"] += total
+    if isinstance(usage, dict):
+        cost = None
+        for key in ("cost", "total_cost", "cost_usd"):
+            raw = usage.get(key)
+            if raw is None or isinstance(raw, bool):
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if number > 0 and number < 1_000_000_000:
+                cost = number
+                break
+        if cost:
+            meter["cost"] = float(meter.get("cost") or 0) + cost
 
 
 class ProviderError(Exception):

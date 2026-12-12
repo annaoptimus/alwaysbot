@@ -101,12 +101,24 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     threading.Thread(target=keep_declaring, daemon=True).start()
     oauth_pending: dict[str, tuple[str, str]] = {}
 
-    def note_spend(bot_id: str, reply) -> None:
-        """Count the tokens of a reply toward the bot that wrote it."""
+    def note_spend(bot_id: str, reply, actor: str = "") -> None:
+        """Count the tokens of a reply toward the bot that wrote it, and keep it in the journal."""
         try:
-            studio.record_spend(bot_id, getattr(reply, "usage", None))
+            studio.record_spend(
+                bot_id,
+                getattr(reply, "usage", None),
+                model=str(getattr(reply, "model", "") or ""),
+                actor=actor,
+            )
         except Exception:
             pass  # counting must never lose a reply
+
+    def note_send(actor: str, chat_id: str, via: str, chars: int = 0) -> None:
+        """A direct send or a draft sent after validation. The text itself is not kept."""
+        try:
+            studio.note_send(actor, chat_id, via, chars)
+        except Exception:
+            pass
 
     improve_lock = threading.Lock()
 
@@ -132,7 +144,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     question = IMPROVE_NOTE + str(item["local_reply"]) + "\n\nQuestion :\n" + item["text"]
                 try:
                     cloud = bot.chat(question, studio.bot_brief(thread), history, agent_id=studio.bot_of_chat(thread))
-                    note_spend(studio.bot_of_chat(thread), cloud)
+                    note_spend(studio.bot_of_chat(thread), cloud, str((studio.chat(thread) or {}).get("member") or ""))
                 except ProviderError:
                     offline.release(item["id"])
                     continue
@@ -191,7 +203,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             brief = studio.bot_brief(chat_id)
             try:
                 reply = bot.chat(batch_text(texts), brief, history, agent_id=studio.bot_of_chat(chat_id))
-                note_spend(studio.bot_of_chat(chat_id), reply)
+                note_spend(studio.bot_of_chat(chat_id), reply, str((studio.chat(chat_id) or {}).get("member") or ""))
             except ProviderError as exc:
                 if studio.chat_paused(chat_id):
                     studio.unclaim(chat_id)
@@ -237,7 +249,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 try:
                     brief, history, question = studio.room_context(project_id, root_id, job)
                     reply = bot.chat(question, brief, history, agent_id=str(job.get("bot_id") or ""))
-                    note_spend(str(job.get("bot_id") or ""), reply)
+                    note_spend(str(job.get("bot_id") or ""), reply, str(job.get("author") or ""))
                     if studio.bot_paused(str(job.get("bot_id") or "")):
                         studio.room_hold(project_id, root_id, job)  # paused while answering: not written
                         continue
@@ -313,7 +325,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 prompt = routine_prompt(routine, reason, slot, payload)
                 # Fresh context: each passage starts from the routine's own consigne, not from earlier passages.
                 reply = bot.chat(prompt, studio.bot_brief(chat_id), [], agent_id=bot_id)
-                note_spend(bot_id, reply)
+                note_spend(bot_id, reply, OWNER)
                 if studio.bot_paused(bot_id):
                     return routines.finish_run(run["id"], "paused", error="Le bot a été mis en pause pendant le passage : le résultat n'a pas été écrit.", chat_id=chat_id) or run
                 as_draft = studio.send_mode(OWNER) == "draft"
@@ -491,7 +503,11 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return studio.identity(invited)
             return studio.identity("")
 
-        GUEST_GET = ("/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms", "/v1/offline")
+        GUEST_GET = (
+            "/v1/studio", "/v1/search", "/v1/chats", "/v1/library/files", "/v1/projects/files", "/v1/rooms", "/v1/offline",
+            # The handler still refuses a collaborator. A manager only sees invitations of their projects.
+            "/v1/journal",
+        )
         GUEST_POST = (
             "/v1/chats", "/v1/chats/read", "/v1/chats/unread", "/v1/chat", "/v1/items/rename", "/v1/items/pin",
             "/v1/items/star", "/v1/projects/marker", "/v1/send-mode",
@@ -632,6 +648,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         # An invitation by email opens the sign-in, even if the email is not on the allow-list.
                         token = gate.open_as(candidate)
                         error = ""
+                        try:
+                            studio.note_invite_opened(candidate, "email")
+                        except Exception:
+                            pass
                     if not token:
                         self._send(401, {"error": error})
                         return
@@ -657,6 +677,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/studio":
                 self._send(200, studio.view(self._me()))
+                return
+            if path == "/v1/journal":
+                params = parse_qs(query)
+                try:
+                    self._send(200, studio.journal_feed(
+                        self._me(),
+                        (params.get("kind") or [""])[0],
+                        (params.get("project") or [""])[0],
+                    ))
+                except PermissionError as exc:
+                    self._send(403, {"error": str(exc)})
                 return
             if path == "/v1/rooms":
                 project_id = (parse_qs(query).get("project") or [""])[0]
@@ -1408,6 +1439,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     if not offline_now(body):
                         studio.enqueue(chat_id, clean(text))
+                        note_send(me, chat_id, "draft", len(text))
                         kick(chat_id)
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id), "offline": offline.state()})
                         return
@@ -1418,6 +1450,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     except Exception:
                         studio.restore_draft(chat_id, text)
                         raise
+                    if payload.get("status") != "waiting":
+                        note_send(me, chat_id, "draft", len(text))
                     payload["chat"] = studio.chat_view(chat_id)
                     self._send(status, payload)
                     return
@@ -1438,6 +1472,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     if treat_offline:
                         chat_id = str(body.get("chat_id") or "")
                         status, payload = offline_message(text, chat_id, thread, me)
+                        if payload.get("status") != "waiting":
+                            note_send(me, chat_id, "direct", len(text))
                         self._send(status, payload)
                         return
                     chat_id = str(body.get("chat_id") or "")
@@ -1445,17 +1481,19 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         # Kept at once, then answered together with the other messages
                         # of this discussion that are still waiting for a reply.
                         chat = studio.enqueue(chat_id, clean(text))
+                        note_send(me, chat_id, "direct", len(text))
                         kick(chat_id)
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id) or chat, "offline": offline.state()})
                         return
                     reply = bot.chat(text, studio.bot_brief(chat_id), studio.history(chat_id), agent_id=studio.bot_of_chat(chat_id))
                     if chat_id:
-                        note_spend(studio.bot_of_chat(chat_id), reply)
+                        note_spend(studio.bot_of_chat(chat_id), reply, me)
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
                     if chat_id:
                         studio.add_message(chat_id, "user", clean(text))
                         studio.add_message(chat_id, "assistant", clean(str(reply)), getattr(reply, "model", ""), steps=getattr(reply, "steps", None))
+                    note_send(me, chat_id, "direct", len(text))
                     self._send(200, {"reply": reply, "model": getattr(reply, "model", ""), "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":
@@ -1525,6 +1563,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             if item["id"] not in known:
                                 studio.enqueue(chat_id, clean(item["text"]))
                         offline.mark_sent([item["id"] for item in items])
+                        for item in items:
+                            note_send(me, chat_id, "direct", len(str(item.get("text") or "")))
                         kick(chat_id)
                         chats.append(chat_id)
                     reply = ""
@@ -1536,6 +1576,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         except Exception:
                             reply = ""
                         offline.mark_sent([item["id"] for item in loose])
+                        for item in loose:
+                            note_send(me, "", "direct", len(str(item.get("text") or "")))
                     state = offline_view(me)
                     state.update({"reply": reply, "sent": len(taken), "chats": chats})
                     self._send(200, state)
