@@ -7,8 +7,19 @@ from pathlib import Path
 
 from alwaysbot.config import load_config, route_targets
 from alwaysbot.memory import Memory
-from alwaysbot.provider import complete
+from alwaysbot.provider import complete, model_label
 from alwaysbot.tools import TOOL_SPECS, execute
+
+class Reply(str):
+    """The reply text, with the name of the model that wrote it (empty when unknown)."""
+
+    model = ""
+
+    def __new__(cls, text: str, model: str = ""):
+        reply = super().__new__(cls, text)
+        reply.model = model or ""
+        return reply
+
 
 TOOL_GUIDE = """Outils disponibles, uniquement dans ton dossier de travail : list_dir, read_file, write_file, run_command, remember.
 Utilise-les quand il faut lire, écrire, lancer une commande, ou retenir un fait. Sinon réponds directement."""
@@ -49,14 +60,15 @@ class Bot:
             return self.memory.messages(text)
         return self.memory.messages(text, turns=history)
 
-    def chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> str:
+    def chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
         messages = self._with_brief(self._context(text, history), brief)
         reply = ""
+        used: dict | None = None
         for _ in range(6):
             kwargs = {"tools": TOOL_SPECS}
             if self._post is not None:
                 kwargs["post"] = self._post
-            message, _target = complete(route_targets(self.config), messages, **kwargs)
+            message, used = complete(route_targets(self.config), messages, **kwargs)
             tool_calls = message.get("tool_calls") or []
             if not tool_calls:
                 reply = message.get("content") or ""
@@ -83,12 +95,13 @@ class Bot:
                 )
         else:
             reply = reply or "trop d'outils, je m'arrête"
+        reply = Reply(reply, model_label(used))
         if history is None:
             self.memory.add_turn("user", text)
             self.memory.add_turn("assistant", reply)
         return reply
 
-    def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None) -> str:
+    def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
         """Answer without the online model, from memory on this device."""
         local = (self.config.get("routing") or {}).get("local")
         if isinstance(local, dict) and local.get("base_url") and local.get("model"):
@@ -100,6 +113,7 @@ class Bot:
                 message, _target = complete([local], messages, **kwargs)
                 reply = message.get("content") or ""
                 if reply:
+                    reply = Reply(reply, "Sur cet appareil")
                     if history is None:
                         self.memory.add_turn("user", text)
                         self.memory.add_turn("assistant", reply)
@@ -112,6 +126,7 @@ class Bot:
             reply = "Réponse sur cet appareil, d'après la mémoire :\n" + lines
         else:
             reply = "Réponse sur cet appareil. J'ai noté : " + text
+        reply = Reply(reply)
         if history is None:
             self.memory.add_turn("user", text)
             self.memory.add_turn("assistant", reply)

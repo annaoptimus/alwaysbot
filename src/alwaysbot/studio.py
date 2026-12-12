@@ -304,16 +304,19 @@ class Studio:
             if m.get("role") in ("user", "assistant")
         ]
 
-    def add_message(self, chat_id: str, role: str, text: str) -> None:
+    def add_message(self, chat_id: str, role: str, text: str, model: str = "") -> None:
         with self.lock:
-            self._add_message(chat_id, role, text)
+            self._add_message(chat_id, role, text, model)
 
-    def _add_message(self, chat_id: str, role: str, text: str) -> None:
+    def _add_message(self, chat_id: str, role: str, text: str, model: str = "") -> None:
         data = self._read()
         for chat in data["chats"]:
             if chat["id"] != chat_id:
                 continue
-            chat["messages"].append({"role": role, "text": text})
+            message = {"role": role, "text": text}
+            if role == "assistant" and model:
+                message["model"] = model
+            chat["messages"].append(message)
             chat["updated_at"] = int(time.time())
             if not chat["title"] and role == "user":
                 chat["title"] = text[:48]
@@ -405,7 +408,7 @@ class Studio:
             ]
             return history, [str(m.get("text", "")) for m in pending]
 
-    def finish_batch(self, chat_id: str, count: int, reply: str) -> bool:
+    def finish_batch(self, chat_id: str, count: int, reply: str, model: str = "") -> bool:
         """Write the single reply if no new message arrived since the batch was read.
 
         Returns True when the reply was written, False when newer messages joined the batch.
@@ -420,7 +423,10 @@ class Studio:
                     return False
                 for message in pending:
                     message.pop("pending", None)
-                chat["messages"].append({"role": "assistant", "text": reply})
+                message = {"role": "assistant", "text": reply}
+                if model:
+                    message["model"] = model
+                chat["messages"].append(message)
                 chat["updated_at"] = int(time.time())
                 chat["unread"] = True
                 chat["queue"] = ""

@@ -37,7 +37,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Les instructions du bot partent vraiment au modèle.
 - [x] Plusieurs discussions par bot, sans écraser la précédente.
 - [x] Plusieurs messages envoyés avant la réponse sont traités ensemble.
-- [ ] Afficher le modèle utilisé, MiniMax puis DeepSeek.
+- [x] Afficher le modèle utilisé, MiniMax puis DeepSeek.
 - [ ] Agenda, Drive, puis Slack, sur le même modèle que Gmail.
 - [ ] Inviter quelqu'un sur un projet : conversation privée, mémoire du projet commune.
 - [ ] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.

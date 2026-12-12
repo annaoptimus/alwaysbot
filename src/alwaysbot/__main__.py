@@ -85,7 +85,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             except Exception as exc:  # keep the messages, show what happened
                 studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__)
                 return
-            if studio.finish_batch(chat_id, len(texts), reply):
+            if studio.finish_batch(chat_id, len(texts), reply, getattr(reply, "model", "")):
                 inbox.touch(chat_id, texts[-1][:80], int(time.time()))
                 improve_pending()
                 return
@@ -437,8 +437,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         chat_id = str(body.get("chat_id") or "")
                         if chat_id:
                             studio.add_message(chat_id, "user", text)
-                            studio.add_message(chat_id, "assistant", local_reply)
-                        self._send(200, {"status": mode, "reply": local_reply})
+                            studio.add_message(chat_id, "assistant", local_reply, getattr(local_reply, "model", ""))
+                        self._send(200, {"status": mode, "reply": local_reply, "model": getattr(local_reply, "model", "")})
                         return
                     chat_id = str(body.get("chat_id") or "")
                     if chat_id and studio.chat(chat_id) is not None:
@@ -453,8 +453,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     improve_pending()
                     if chat_id:
                         studio.add_message(chat_id, "user", text)
-                        studio.add_message(chat_id, "assistant", reply)
-                    self._send(200, {"reply": reply, "offline": offline.state()})
+                        studio.add_message(chat_id, "assistant", reply, getattr(reply, "model", ""))
+                    self._send(200, {"reply": reply, "model": getattr(reply, "model", ""), "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":
                     self._send(200, offline.set_mode(str(body.get("mode") or "")))

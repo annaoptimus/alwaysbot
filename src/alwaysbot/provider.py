@@ -63,3 +63,35 @@ def complete(targets: list[dict], messages: list[dict], tools=None, post=post_ch
     if errors and all("missing API key" in item for item in errors):
         raise ProviderError("Les clés MiniMax et DeepSeek ne sont pas dans le fichier .env. Ajoute-les, puis relance.")
     raise ProviderError("all providers failed: " + " | ".join(errors))
+
+
+KNOWN_MODELS = (
+    ("minimax", "MiniMax"),
+    ("deepseek", "DeepSeek"),
+    ("qwen", "Qwen"),
+    ("xiaomi", "Xiaomi"),
+    ("mimo", "Xiaomi"),
+    ("z.ai", "Z.ai"),
+    ("zhipu", "Z.ai"),
+    ("glm", "Z.ai"),
+    ("anthropic", "Claude"),
+    ("claude", "Claude"),
+    ("openai", "GPT"),
+    ("gpt", "GPT"),
+    ("gemini", "Gemini"),
+)
+
+
+def model_label(target: dict | None) -> str:
+    """A short, readable name of the provider that answered: MiniMax, DeepSeek, or the model id."""
+    if not target:
+        return ""
+    model = str(target.get("model") or "").strip()
+    base = str(target.get("base_url") or "").lower()
+    for needle, name in KNOWN_MODELS:
+        if needle in model.lower():
+            return name
+    for needle, name in KNOWN_MODELS:
+        if needle in base:
+            return name
+    return model
