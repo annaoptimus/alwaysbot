@@ -73,12 +73,9 @@ class Gate:
         self.sessions.pop(token, None)
 
 
-def verified_google_email(payload: dict, client_id: str) -> tuple[str | None, str]:
-    if not client_id or payload.get("aud") != client_id:
-        return None, "Ce jeton ne vient pas de cette application."
-    if str(payload.get("email_verified")).lower() not in {"true", "1"}:
-        return None, "L'adresse Google n'est pas vérifiée."
-    email = str(payload.get("email") or "").strip().lower()
-    if not email:
-        return None, "Google n'a pas donné d'adresse."
-    return email, ""
+def identity_email(remote: str, header: str, owner: str) -> tuple[str | None, str]:
+    if remote not in {"127.0.0.1", "::1"}:
+        return None, "Depuis le téléphone, ouvre l'adresse Tailscale. Le lien direct n'est pas une connexion."
+    if header.strip():
+        return header.strip().lower(), ""
+    return owner.strip().lower(), ""

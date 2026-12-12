@@ -23,26 +23,14 @@ class GateTests(unittest.TestCase):
             again, _ = gate.login("annaoptimusgg@gmail.com", "mauvaisxx")
             self.assertIsNone(again)
 
-    def test_google_mail_must_match_the_allow_list(self):
-        from alwaysbot.auth import verified_google_email
+    def test_the_pc_is_the_owner_and_the_phone_needs_tailscale(self):
+        from alwaysbot.auth import identity_email
 
-        email, error = verified_google_email(
-            {"aud": "client", "email": "annaoptimusgg@gmail.com", "email_verified": "true"},
-            "client",
-        )
+        email, error = identity_email("127.0.0.1", "", "annaoptimusgg@gmail.com")
         self.assertEqual(email, "annaoptimusgg@gmail.com")
         self.assertEqual(error, "")
-        email, error = verified_google_email(
-            {"aud": "autre", "email": "annaoptimusgg@gmail.com", "email_verified": "true"},
-            "client",
-        )
+        email, _ = identity_email("127.0.0.1", "AnnaOptimusgg@gmail.com", "autre@example.com")
+        self.assertEqual(email, "annaoptimusgg@gmail.com")
+        email, error = identity_email("100.120.244.87", "annaoptimusgg@gmail.com", "annaoptimusgg@gmail.com")
         self.assertIsNone(email)
-        with tempfile.TemporaryDirectory() as tmp:
-            users = Path(tmp) / "users.json"
-            users.write_text('{"users":[{"email":"annaoptimusgg@gmail.com","name":"Anna"}]}', encoding="utf-8")
-            gate = Gate(users, Path(tmp) / "auth.json")
-            token, error = gate.accept("quelquun@gmail.com")
-            self.assertIsNone(token)
-            token, error = gate.accept("annaoptimusgg@gmail.com")
-            self.assertTrue(token)
-            self.assertEqual(error, "")
+        self.assertIn("Tailscale", error)

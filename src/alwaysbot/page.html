@@ -56,8 +56,7 @@
 <section id="login">
   <form id="login-form">
     <h1>AlwaysBot</h1>
-    <p class="muted">Continue avec le compte Google autorisé. Pour l'instant, une seule adresse peut entrer.</p>
-    <div id="google"></div>
+    <p class="muted">Sur ce PC, la session s'ouvre toute seule. Sur le téléphone, elle passe par Tailscale.</p>
     <p id="error"></p>
   </form>
 </section>
@@ -103,7 +102,7 @@ const modeText = {
 async function api(url, body) {
   const res = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : undefined);
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && url !== "/v1/login") { showLogin(); throw new Error("auth"); }
+  if (res.status === 401 && url !== "/v1/login" && url !== "/v1/me") { showLogin(); throw new Error("auth"); }
   return data;
 }
 function showLogin() {
@@ -144,29 +143,13 @@ async function refresh() {
     };
   });
 }
-document.getElementById("login-form").onsubmit = (event) => event.preventDefault();
-fetch("/v1/auth/config").then((res) => res.json()).then((cfg) => {
-  if (!cfg.client_id) {
-    document.getElementById("error").textContent = "La connexion Google n'est pas encore branchée. Il manque GOOGLE_CLIENT_ID dans le fichier .env.";
-    return;
+api("/v1/me").then((data) => {
+  if (data.email) showApp(data.email);
+  else {
+    document.getElementById("error").textContent = data.error || "Connexion impossible.";
+    showLogin();
   }
-  const script = document.createElement("script");
-  script.src = "https://accounts.google.com/gsi/client";
-  script.onload = () => {
-    google.accounts.id.initialize({
-      client_id: cfg.client_id,
-      callback: async (response) => {
-        const data = await api("/v1/login/google", {credential: response.credential});
-        document.getElementById("error").textContent = data.error || "";
-        if (data.email) showApp(data.email);
-      }
-    });
-    google.accounts.id.renderButton(document.getElementById("google"), {
-      theme: "filled_black", size: "large", text: "continue_with", shape: "pill", width: 320
-    });
-  };
-  document.head.appendChild(script);
-});
+}).catch(() => showLogin());
 document.getElementById("new").onclick = () => {
   thread = "d" + Date.now();
   localStorage.setItem("ab-thread", thread);
@@ -210,7 +193,6 @@ document.getElementById("open-options").onclick = () => {
   box.classList.toggle("on");
 };
 showEmpty();
-api("/v1/me").then((data) => { if (data.email) showApp(data.email); else showLogin(); }).catch(() => showLogin());
 </script>
 </body>
 </html>
