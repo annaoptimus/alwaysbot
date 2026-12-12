@@ -391,6 +391,78 @@
   .improved dd.before { color: #bdbdbd; }
   .local-kept { max-width: 760px; margin: 0 auto 12px; color: #b3a9e0; font-size: 12.5px; text-align: right; }
   @media (max-width: 560px) { #offline-banner button { padding: 7px 13px; font-size: 14px; } }
+  /* Routines : heure, jour, et déclencheur. Historique de chaque passage. */
+  #routines { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 7; place-items: center; padding: 16px; }
+  #routines.on { display: grid; }
+  #routines-box { width: min(640px, 100%); max-height: min(92dvh, 960px); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .rt-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid #222; }
+  .rt-head h1 { font-size: 18px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rt-head button { border: 0; background: #222; color: #eee; border-radius: 999px; width: 34px; height: 34px; flex: none; font-size: 16px; }
+  .rt-head button:hover { background: #303030; }
+  .rt-body { padding: 12px 16px 16px; overflow-y: auto; min-height: 0; display: grid; gap: 10px; align-content: start; }
+  .rt-hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.4; }
+  .rt-empty { color: #9a9a9a; text-align: center; padding: 26px 10px; line-height: 1.5; }
+  .rt-item { background: #1a1a1a; border: 1px solid #262626; border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .rt-item.off { opacity: .72; }
+  .rt-top { display: flex; align-items: center; gap: 10px; }
+  .rt-top .rt-name { flex: 1; min-width: 0; font-weight: 560; overflow-wrap: anywhere; }
+  .rt-meta { color: #a6a6a6; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .rt-meta .rt-bad { color: #ff9b8a; }
+  .rt-meta .rt-ok { color: #9fdcb6; }
+  .rt-meta .rt-warn { color: #f5d99a; }
+  .rt-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rt-btn { border: 1px solid #2e2e2e; background: #222; color: #eee; border-radius: 999px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+  .rt-btn:hover { background: #2e2e2e; }
+  .rt-btn:disabled { color: #777; cursor: default; }
+  .rt-btn.primary { background: #f3f3f3; color: #000; border-color: #f3f3f3; }
+  .rt-btn.primary:hover { background: #fff; }
+  .rt-btn.danger { color: #ff9b8a; }
+  .rt-switch { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; border: 0; background: #333; padding: 0; }
+  .rt-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #bbb; transition: left .15s; }
+  .rt-switch[aria-checked="true"] { background: #3d8f62; }
+  .rt-switch[aria-checked="true"]::after { left: 19px; background: #fff; }
+  .rt-field { display: grid; gap: 6px; }
+  .rt-field > label, .rt-label { color: #cfcfcf; font-size: 14px; }
+  .rt-field input[type="text"], .rt-field input[type="time"], .rt-field input[type="date"], .rt-field textarea { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; color: inherit; width: 100%; color-scheme: dark; }
+  .rt-field textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
+  .rt-field input:focus, .rt-field textarea:focus { outline: none; border-color: #666; }
+  .rt-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rt-choice { border: 1px solid #333; background: #1a1a1a; color: #ddd; border-radius: 999px; padding: 7px 12px; font-size: 14px; }
+  .rt-choice[aria-pressed="true"] { background: #f3f3f3; color: #000; border-color: #f3f3f3; }
+  .rt-days { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rt-days button { min-width: 44px; }
+  .rt-inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .rt-inline .rt-field { flex: 1 1 140px; }
+  .rt-time { display: flex; align-items: center; gap: 6px; }
+  .rt-time select { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; color: inherit; color-scheme: dark; min-width: 76px; }
+  .rt-time select:focus { outline: none; border-color: #666; }
+  .rt-time span { color: #aaa; font-size: 18px; }
+  .rt-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
+  .rt-check input { margin-top: 3px; width: 18px; height: 18px; accent-color: #ddd; flex: none; }
+  .rt-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  .rt-error:empty { display: none; }
+  .rt-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .rt-url { display: flex; gap: 6px; align-items: center; }
+  .rt-url code { flex: 1; min-width: 0; background: #0f0f0f; border: 1px solid #2c2c2c; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; overflow-wrap: anywhere; word-break: break-all; color: #d6d6d6; }
+  .rt-url .rt-btn { flex: none; }
+  .rt-run { background: #1a1a1a; border: 1px solid #262626; border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+  .rt-run-top { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; color: #bdbdbd; }
+  .rt-status { border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 560; }
+  .rt-status.ok { background: #173324; color: #9fdcb6; }
+  .rt-status.draft { background: #1d2a3d; color: #a9c9ff; }
+  .rt-status.error { background: #3a1d1a; color: #ff9b8a; }
+  .rt-status.paused { background: #2a2110; color: #f5d99a; }
+  .rt-status.skipped { background: #262626; color: #bdbdbd; }
+  .rt-status.running { background: #262626; color: #ddd; }
+  .rt-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; color: #e6e6e6; max-height: 220px; overflow-y: auto; }
+  .rt-result.err { color: #ffb3a6; }
+  .rt-link { border: 0; background: transparent; color: #a9c9ff; padding: 0; font-size: 13px; text-align: left; }
+  .rt-link:hover { text-decoration: underline; }
+  @media (max-width: 560px) {
+    #routines { padding: 0; place-items: stretch; }
+    #routines-box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
+    .rt-head { padding-top: calc(14px + env(safe-area-inset-top)); }
+  }
 </style>
 </head>
 <body>
@@ -445,6 +517,16 @@
   </main>
 </div>
 <div id="pop" role="menu"></div>
+<div id="routines">
+  <div id="routines-box" role="dialog" aria-modal="true" aria-labelledby="routines-title">
+    <div class="rt-head">
+      <button type="button" id="routines-back" aria-label="Retour" hidden>←</button>
+      <h1 id="routines-title">Routines</h1>
+      <button type="button" id="routines-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="rt-body" id="routines-body"></div>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="share">
   <div id="share-box" role="dialog" aria-label="Membres du projet"></div>
@@ -1282,6 +1364,7 @@ function bindSide() {
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
         {label: "Instructions", run: () => openInstructions(bot.id)},
+        ...(isOwner() ? [{label: "Routines", run: () => openRoutines(bot.id)}] : []),
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
         {label: "Dossier de l'agent", run: () => openLinux(bot.id)},
@@ -3065,6 +3148,342 @@ enter().then(async (data) => {
     openFromNotification(wanted.slice(0, split), wanted.slice(split + 1));
   }
 }).catch(() => showLogin());
+// ---- Routines : heure, jour, et déclencheur. Historique de chaque passage. ----
+const RT_DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const RT_REASONS = {schedule: "Horaire", trigger: "Déclencheur", manual: "À la main"};
+const RT_STATUS = {ok: "Réussi", draft: "En brouillon", error: "Erreur", paused: "En pause", skipped: "Sauté", running: "En cours"};
+let rtBot = "";
+let rtScreen = "list";
+let rtList = [];
+let rtEdit = null;
+let rtHistoryId = "";
+let rtTimer = 0;
+
+function rtWhen(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const opts = {timeZone: "Europe/Brussels", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"};
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleString("fr-BE", opts).replace(",", "");
+}
+function rtNext(ts) {
+  if (!ts) return "";
+  return new Date(ts * 1000).toLocaleString("fr-BE", {timeZone: "Europe/Brussels", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(",", "");
+}
+function rtDuration(ms) {
+  if (ms == null) return "";
+  if (ms < 1000) return ms + " ms";
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(1).replace(".", ",") + " s";
+  return Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+}
+function rtHookUrl(routine) {
+  return location.origin + "/hooks/routines/" + encodeURIComponent(routine.id) + "/" + encodeURIComponent(routine.secret || "");
+}
+function rtStatusHtml(status) {
+  return '<span class="rt-status ' + escapeHtml(status || "") + '">' + escapeHtml(RT_STATUS[status] || status || "") + '</span>';
+}
+function rtShow() { document.getElementById("routines").className = "on"; }
+function closeRoutines() {
+  document.getElementById("routines").className = "";
+  clearTimeout(rtTimer);
+  rtBot = "";
+}
+async function openRoutines(botId) {
+  const bot = botBy(botId);
+  if (!bot) return;
+  rtBot = botId;
+  rtScreen = "list";
+  rtShow();
+  document.getElementById("routines-body").innerHTML = '<p class="rt-hint">Chargement…</p>';
+  await rtLoadList();
+}
+async function rtLoadList() {
+  if (!rtBot || rtScreen !== "list") return;
+  const bot = botBy(rtBot);
+  document.getElementById("routines-title").textContent = "Routines de " + (bot ? bot.name : "ce bot");
+  document.getElementById("routines-back").hidden = true;
+  try {
+    const data = await api("/v1/routines?bot=" + encodeURIComponent(rtBot));
+    if (data.error) { document.getElementById("routines-body").innerHTML = '<p class="rt-error">' + escapeHtml(data.error) + '</p>'; return; }
+    rtList = data.routines || [];
+  } catch (problem) {
+    if (problem.message !== "auth") document.getElementById("routines-body").innerHTML = '<p class="rt-error">Les routines n\'ont pas pu être chargées.</p>';
+    return;
+  }
+  if (rtScreen === "list") rtPaintList();
+}
+function rtPaintList() {
+  const bot = botBy(rtBot);
+  const body = document.getElementById("routines-body");
+  const paused = bot && bot.paused ? '<p class="rt-hint">⏸ Ce bot est en pause : ses routines ne tournent pas. Chaque passage prévu est noté « En pause » dans l\'historique.</p>' : "";
+  const head = '<p class="rt-hint">Une routine fait travailler le bot tout seul : à une heure et des jours choisis, quand son déclencheur est appelé, ou quand tu la lances. Le résultat arrive dans une discussion du bot.</p>' + paused +
+    '<div class="rt-actions"><button type="button" class="rt-btn primary" id="rt-new">＋ Nouvelle routine</button></div>';
+  const items = rtList.map((r) => {
+    const last = r.last_run;
+    const lines = [];
+    lines.push(escapeHtml(r.schedule_label || "Sans horaire") + (r.trigger ? " · déclencheur" : ""));
+    if (!r.enabled) lines.push(r.once_done && r.schedule && r.schedule.type === "once" ? "Terminée (une seule fois)" : "Désactivée");
+    else if (r.next_run) lines.push("Prochain passage : " + escapeHtml(rtNext(r.next_run)));
+    if (last) {
+      const cls = last.status === "error" ? "rt-bad" : last.status === "ok" ? "rt-ok" : (last.status === "paused" ? "rt-warn" : "");
+      lines.push('Dernier passage : ' + escapeHtml(rtWhen(last.started_at)) + ' · <span class="' + cls + '">' + escapeHtml(RT_STATUS[last.status] || last.status) + '</span>');
+    } else lines.push("Aucun passage pour l'instant");
+    return '<div class="rt-item' + (r.enabled ? "" : " off") + '" data-rt="' + escapeHtml(r.id) + '">' +
+      '<div class="rt-top"><span class="rt-name">' + escapeHtml(r.name) + '</span>' +
+      '<button type="button" class="rt-switch" role="switch" aria-checked="' + (r.enabled ? "true" : "false") + '" data-rt-toggle="' + escapeHtml(r.id) + '" aria-label="' + (r.enabled ? "Désactiver" : "Activer") + ' la routine ' + escapeHtml(r.name) + '"></button></div>' +
+      '<div class="rt-meta">' + lines.join("<br>") + '</div>' +
+      '<div class="rt-actions">' +
+      '<button type="button" class="rt-btn" data-rt-run="' + escapeHtml(r.id) + '">▶ Lancer maintenant</button>' +
+      '<button type="button" class="rt-btn" data-rt-history="' + escapeHtml(r.id) + '">Historique' + (r.runs ? " · " + r.runs : "") + '</button>' +
+      '<button type="button" class="rt-btn" data-rt-edit="' + escapeHtml(r.id) + '">Modifier</button>' +
+      (r.trigger ? '<button type="button" class="rt-btn" data-rt-copy="' + escapeHtml(r.id) + '">Copier l\'URL du déclencheur</button>' : "") +
+      '<button type="button" class="rt-btn danger" data-rt-delete="' + escapeHtml(r.id) + '">Supprimer</button>' +
+      '</div></div>';
+  }).join("");
+  body.innerHTML = head + (items || '<div class="rt-empty">Aucune routine pour ce bot.<br>Crée-en une, par exemple « Résumé du matin », en semaine à 08:00.</div>');
+  document.getElementById("rt-new").onclick = () => rtOpenForm(null);
+  body.querySelectorAll("[data-rt-toggle]").forEach((b) => { b.onclick = () => rtToggle(b.dataset.rtToggle, b.getAttribute("aria-checked") !== "true"); });
+  body.querySelectorAll("[data-rt-run]").forEach((b) => { b.onclick = () => rtRunNow(b.dataset.rtRun, b); });
+  body.querySelectorAll("[data-rt-history]").forEach((b) => { b.onclick = () => rtOpenHistory(b.dataset.rtHistory); });
+  body.querySelectorAll("[data-rt-edit]").forEach((b) => { b.onclick = () => rtOpenForm(rtList.find((r) => r.id === b.dataset.rtEdit)); });
+  body.querySelectorAll("[data-rt-copy]").forEach((b) => { b.onclick = () => rtCopy(rtList.find((r) => r.id === b.dataset.rtCopy)); });
+  body.querySelectorAll("[data-rt-delete]").forEach((b) => { b.onclick = () => rtDelete(rtList.find((r) => r.id === b.dataset.rtDelete)); });
+  clearTimeout(rtTimer);
+  if (rtList.some((r) => r.last_run && r.last_run.status === "running")) rtTimer = setTimeout(rtLoadList, 1500);
+}
+async function rtToggle(id, enabled) {
+  const data = await api("/v1/routines/enable", {id, enabled});
+  if (data.error) { toast(data.error); return; }
+  toast(enabled ? "Routine activée" : "Routine désactivée");
+  await rtLoadList();
+}
+async function rtRunNow(id, button) {
+  if (button) { button.disabled = true; button.textContent = "En cours…"; }
+  try {
+    const data = await api("/v1/routines/run", {id});
+    if (data.error) { toast(data.error); return; }
+    const run = data.run || {};
+    const said = {ok: "Routine terminée : le résultat est dans sa discussion", draft: "Routine terminée : le résultat est en brouillon dans sa discussion",
+      error: "La routine a échoué : " + (run.error || ""), paused: "Le bot est en pause : la routine n'a pas tourné", skipped: "Routine non lancée : " + (run.error || "")};
+    toast(said[run.status] || "Routine lancée");
+    await load();
+  } catch (problem) {
+    if (problem.message !== "auth") toast("La routine n'a pas pu être lancée.");
+  } finally {
+    if (rtScreen === "list") await rtLoadList();
+    else if (rtScreen === "history") await rtOpenHistory(rtHistoryId);
+  }
+}
+async function rtCopy(routine) {
+  if (!routine) return;
+  const url = rtHookUrl(routine);
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("URL du déclencheur copiée");
+  } catch (error) {
+    window.prompt("Copie l'URL du déclencheur :", url);
+  }
+}
+async function rtDelete(routine) {
+  if (!routine) return;
+  if (!window.confirm("Supprimer la routine « " + routine.name + " » et son historique ? Sa discussion reste.")) return;
+  const data = await api("/v1/routines/delete", {id: routine.id});
+  if (data.error) { toast(data.error); return; }
+  toast("Routine supprimée");
+  rtScreen = "list";
+  await rtLoadList();
+}
+function rtLocalDate(offsetDays) {
+  const d = new Date(Date.now() + (offsetDays || 0) * 86400000);
+  return d.toLocaleDateString("sv-SE", {timeZone: "Europe/Brussels"});
+}
+function rtOpenForm(routine) {
+  rtScreen = "form";
+  clearTimeout(rtTimer);
+  const schedule = (routine && routine.schedule) || {type: "weekly", time: "08:00", days: [0, 1, 2, 3, 4]};
+  rtEdit = {
+    id: routine ? routine.id : "",
+    type: schedule.type || "none",
+    time: schedule.time || "08:00",
+    days: (schedule.days || [0, 1, 2, 3, 4, 5, 6]).slice(),
+    date: schedule.date || rtLocalDate(1),
+    trigger: routine ? !!routine.trigger : false,
+    routine: routine || null,
+  };
+  document.getElementById("routines-title").textContent = routine ? "Modifier la routine" : "Nouvelle routine";
+  document.getElementById("routines-back").hidden = false;
+  rtPaintForm();
+  const name = document.getElementById("rt-name");
+  if (name) { name.value = routine ? routine.name : ""; }
+  const instr = document.getElementById("rt-instruction");
+  if (instr) { instr.value = routine ? routine.instruction : ""; }
+}
+function rtPaintForm() {
+  const e = rtEdit;
+  const body = document.getElementById("routines-body");
+  const choice = (value, label) => '<button type="button" class="rt-choice" data-rt-type="' + value + '" aria-pressed="' + (e.type === value ? "true" : "false") + '">' + label + '</button>';
+  let when = "";
+  if (e.type === "weekly" || e.type === "once") {
+    when += '<div class="rt-inline">';
+    if (e.type === "once") when += '<div class="rt-field"><label for="rt-date">Date</label><input type="date" id="rt-date" value="' + escapeHtml(e.date) + '"></div>';
+    const hh = String(e.time || "08:00").split(":")[0], mm = String(e.time || "08:00").split(":")[1];
+    const hours = Array.from({length: 24}, (_, i) => String(i).padStart(2, "0"));
+    const minutes = Array.from({length: 60}, (_, i) => String(i).padStart(2, "0"));
+    when += '<div class="rt-field"><span class="rt-label" id="rt-time-label">Heure (Bruxelles, 24 h)</span><div class="rt-time" role="group" aria-labelledby="rt-time-label">' +
+      '<select id="rt-hour" aria-label="Heure">' + hours.map((h) => '<option value="' + h + '"' + (h === hh ? " selected" : "") + '>' + h + '</option>').join("") + '</select>' +
+      '<span aria-hidden="true">:</span>' +
+      '<select id="rt-minute" aria-label="Minutes">' + minutes.map((m) => '<option value="' + m + '"' + (m === mm ? " selected" : "") + '>' + m + '</option>').join("") + '</select>' +
+      '</div></div></div>';
+  }
+  if (e.type === "weekly") {
+    when += '<div class="rt-field"><span class="rt-label">Jours</span><div class="rt-days">' +
+      RT_DAYS.map((d, i) => '<button type="button" class="rt-choice" data-rt-day="' + i + '" aria-pressed="' + (e.days.includes(i) ? "true" : "false") + '">' + d + '</button>').join("") +
+      '</div><div class="rt-actions"><button type="button" class="rt-btn" data-rt-preset="all">Tous les jours</button><button type="button" class="rt-btn" data-rt-preset="week">En semaine</button><button type="button" class="rt-btn" data-rt-preset="weekend">Week-end</button></div></div>';
+  }
+  const routine = e.routine;
+  let trigger = '<label class="rt-check"><input type="checkbox" id="rt-trigger"' + (e.trigger ? " checked" : "") + '><span>Déclencheur : une URL secrète qui lance la routine quand on l\'appelle (GET ou POST). Sans le secret, rien ne se passe.</span></label>';
+  if (routine && routine.trigger && e.trigger) {
+    trigger += '<div class="rt-url"><code id="rt-url">' + escapeHtml(rtHookUrl(routine)) + '</code><button type="button" class="rt-btn" id="rt-copy-url">Copier</button></div>' +
+      '<div class="rt-actions"><button type="button" class="rt-btn" id="rt-new-secret">Nouveau secret</button></div>' +
+      '<p class="rt-hint">Garde cette URL pour toi : qui l\'a peut lancer la routine. Tu peux envoyer des données dans le corps de la requête, elles sont ajoutées à la consigne.</p>';
+  } else if (e.trigger) {
+    trigger += '<p class="rt-hint">L\'URL secrète sera créée à l\'enregistrement.</p>';
+  }
+  body.innerHTML = '<form id="rt-form" style="display:grid;gap:12px">' +
+    '<div class="rt-field"><label for="rt-name">Nom</label><input type="text" id="rt-name" maxlength="80" autocomplete="off" placeholder="Ex. : Résumé du matin"></div>' +
+    '<div class="rt-field"><label for="rt-instruction">Consigne : ce que le bot doit faire</label><textarea id="rt-instruction" maxlength="8000" placeholder="Ex. : Fais le résumé de mes rendez-vous du jour et des emails urgents."></textarea></div>' +
+    '<div class="rt-field"><span class="rt-label">Horaire</span><div class="rt-choices">' + choice("weekly", "Chaque semaine") + choice("once", "Une fois") + choice("none", "Sans horaire") + '</div></div>' +
+    when +
+    '<div class="rt-field">' + trigger + '</div>' +
+    '<p class="rt-error" id="rt-error"></p>' +
+    '<div class="rt-foot"><button type="button" class="rt-btn" id="rt-cancel">Annuler</button><button type="submit" class="rt-btn primary" id="rt-save">Enregistrer</button></div>' +
+    '</form>';
+  const keep = () => {
+    const n = document.getElementById("rt-name"), i = document.getElementById("rt-instruction");
+    e.name = n ? n.value : e.name; e.instruction = i ? i.value : e.instruction;
+    const hr = document.getElementById("rt-hour"), mi = document.getElementById("rt-minute"); if (hr && mi) e.time = hr.value + ":" + mi.value;
+    const d = document.getElementById("rt-date"); if (d) e.date = d.value;
+    const c = document.getElementById("rt-trigger"); if (c) e.trigger = c.checked;
+  };
+  if (e.name != null) document.getElementById("rt-name").value = e.name;
+  if (e.instruction != null) document.getElementById("rt-instruction").value = e.instruction;
+  body.querySelectorAll("[data-rt-type]").forEach((b) => { b.onclick = () => { keep(); e.type = b.dataset.rtType; rtPaintForm(); }; });
+  body.querySelectorAll("[data-rt-day]").forEach((b) => { b.onclick = () => {
+    keep();
+    const day = Number(b.dataset.rtDay);
+    e.days = e.days.includes(day) ? e.days.filter((d) => d !== day) : e.days.concat([day]).sort();
+    rtPaintForm();
+  }; });
+  body.querySelectorAll("[data-rt-preset]").forEach((b) => { b.onclick = () => {
+    keep();
+    e.days = b.dataset.rtPreset === "all" ? [0, 1, 2, 3, 4, 5, 6] : b.dataset.rtPreset === "week" ? [0, 1, 2, 3, 4] : [5, 6];
+    rtPaintForm();
+  }; });
+  const check = document.getElementById("rt-trigger");
+  if (check) check.onchange = () => { keep(); rtPaintForm(); };
+  const copy = document.getElementById("rt-copy-url");
+  if (copy) copy.onclick = () => rtCopy(routine);
+  const renew = document.getElementById("rt-new-secret");
+  if (renew) renew.onclick = async () => {
+    if (!window.confirm("Créer un nouveau secret ? L'ancienne URL du déclencheur ne marchera plus.")) return;
+    keep();
+    const data = await api("/v1/routines/secret", {id: routine.id});
+    if (data.error) { toast(data.error); return; }
+    e.routine = data.routine;
+    rtPaintForm();
+    toast("Nouveau secret créé");
+  };
+  document.getElementById("rt-cancel").onclick = rtBackToList;
+  document.getElementById("rt-form").onsubmit = rtSave;
+}
+async function rtSave(event) {
+  event.preventDefault();
+  const e = rtEdit;
+  const error = document.getElementById("rt-error");
+  const name = document.getElementById("rt-name").value.trim();
+  const instruction = document.getElementById("rt-instruction").value.trim();
+  const hourInput = document.getElementById("rt-hour");
+  const minuteInput = document.getElementById("rt-minute");
+  const dateInput = document.getElementById("rt-date");
+  const trigger = document.getElementById("rt-trigger").checked;
+  error.textContent = "";
+  if (!name) { error.textContent = "Donne un nom à la routine."; return; }
+  if (!instruction) { error.textContent = "Écris ce que le bot doit faire (la consigne)."; return; }
+  let schedule = {type: "none"};
+  if (e.type === "weekly" || e.type === "once") {
+    const time = hourInput && minuteInput ? hourInput.value + ":" + minuteInput.value : "";
+    if (!time) { error.textContent = "Choisis une heure."; return; }
+    schedule = {type: e.type, time};
+    if (e.type === "weekly") {
+      if (!e.days.length) { error.textContent = "Choisis au moins un jour."; return; }
+      schedule.days = e.days;
+    } else {
+      if (!dateInput || !dateInput.value) { error.textContent = "Choisis une date."; return; }
+      schedule.date = dateInput.value;
+    }
+  }
+  if (e.type === "none" && !trigger) { error.textContent = "Sans horaire, active le déclencheur, sinon la routine ne peut être lancée qu'à la main."; return; }
+  const save = document.getElementById("rt-save");
+  save.disabled = true;
+  try {
+    const payload = {name, instruction, schedule, trigger};
+    const data = e.id ? await api("/v1/routines/update", Object.assign({id: e.id}, payload)) : await api("/v1/routines", Object.assign({bot_id: rtBot}, payload));
+    if (data.error) { error.textContent = data.error; return; }
+    toast(e.id ? "Routine modifiée" : "Routine créée");
+    rtBackToList();
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "L'enregistrement n'a pas marché. Réessaie.";
+  } finally {
+    save.disabled = false;
+  }
+}
+function rtBackToList() {
+  rtScreen = "list";
+  rtEdit = null;
+  rtLoadList();
+}
+async function rtOpenHistory(id) {
+  rtScreen = "history";
+  rtHistoryId = id;
+  clearTimeout(rtTimer);
+  document.getElementById("routines-back").hidden = false;
+  let data;
+  try { data = await api("/v1/routines?id=" + encodeURIComponent(id)); } catch (problem) { return; }
+  if (rtScreen !== "history" || rtHistoryId !== id) return;
+  if (data.error) { document.getElementById("routines-body").innerHTML = '<p class="rt-error">' + escapeHtml(data.error) + '</p>'; return; }
+  const routine = data.routine;
+  document.getElementById("routines-title").textContent = "Historique · " + routine.name;
+  const runs = data.history || [];
+  const body = document.getElementById("routines-body");
+  const rows = runs.map((run) => {
+    const bits = [escapeHtml(rtWhen(run.started_at)), escapeHtml(RT_REASONS[run.reason] || run.reason)];
+    if (run.reason === "schedule" && run.slot) bits.push("prévu " + escapeHtml(new Date(run.slot * 1000).toLocaleTimeString("fr-BE", {timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit"})));
+    if (run.duration_ms != null && run.status !== "paused" && run.status !== "skipped") bits.push(escapeHtml(rtDuration(run.duration_ms)));
+    if (run.model) bits.push(escapeHtml(run.model));
+    const text = run.result || run.error || "";
+    return '<div class="rt-run"><div class="rt-run-top">' + rtStatusHtml(run.status) + '<span>' + bits.join(" · ") + '</span></div>' +
+      (text ? '<div class="rt-result' + (run.result ? "" : " err") + '">' + escapeHtml(text) + '</div>' : "") +
+      (run.chat_id ? '<button type="button" class="rt-link" data-rt-chat="' + escapeHtml(run.chat_id) + '">Ouvrir la discussion de la routine</button>' : "") +
+      '</div>';
+  }).join("");
+  body.innerHTML = '<div class="rt-actions"><button type="button" class="rt-btn" id="rt-hist-run">▶ Lancer maintenant</button>' +
+    (routine.trigger ? '<button type="button" class="rt-btn" id="rt-hist-copy">Copier l\'URL du déclencheur</button>' : "") + '</div>' +
+    '<p class="rt-hint">' + escapeHtml(routine.schedule_label || "") + (routine.trigger ? " · déclencheur actif" : "") + ' · ' + (runs.length > 1 ? runs.length + " passages" : runs.length + " passage") + '</p>' +
+    (rows || '<div class="rt-empty">Aucun passage pour l\'instant.</div>');
+  document.getElementById("rt-hist-run").onclick = (ev) => rtRunNow(id, ev.currentTarget);
+  const copy = document.getElementById("rt-hist-copy");
+  if (copy) copy.onclick = () => rtCopy(routine);
+  body.querySelectorAll("[data-rt-chat]").forEach((b) => { b.onclick = () => { const chatId = b.dataset.rtChat; closeRoutines(); openChat(chatId); }; });
+  if (runs.some((r) => r.status === "running")) rtTimer = setTimeout(() => rtOpenHistory(id), 1500);
+}
+document.getElementById("routines-close").onclick = closeRoutines;
+document.getElementById("routines-back").onclick = rtBackToList;
+document.getElementById("routines").onclick = (event) => { if (event.target.id === "routines") closeRoutines(); };
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || document.getElementById("routines").className !== "on") return;
+  if (rtScreen === "list") closeRoutines(); else rtBackToList();
+});
 </script>
 </body>
 </html>

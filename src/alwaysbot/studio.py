@@ -1707,6 +1707,71 @@ class Studio:
                 self._write(data)
         return waiting
 
+    # ---- Routines : each routine writes in its own discussion of the bot ----
+
+    def routine_chat(self, bot_id: str, chat_id: str, title: str) -> str:
+        """The discussion where a routine posts its passages, created once for the owner of the bot."""
+        with self.lock:
+            data = self._read()
+            if chat_id and any(c["id"] == chat_id and c.get("bot_id") == bot_id for c in data["chats"]):
+                for chat in data["chats"]:
+                    if chat["id"] == chat_id and chat.get("title") != title:
+                        chat["title"] = title
+                        self._write(data)
+                return chat_id
+            if not any(bot["id"] == bot_id for bot in data["bots"]):
+                raise LookupError("Ce bot n'existe plus.")
+            chat = {
+                "id": self._next(data, "c"),
+                "bot_id": bot_id,
+                "project_id": "",
+                "member": OWNER,
+                "title": title,
+                "updated_at": int(time.time()),
+                "unread": False,
+                "messages": [],
+            }
+            data["chats"].append(chat)
+            self._write(data)
+            return chat["id"]
+
+    def post_routine(self, chat_id: str, text: str, reply: str, model: str = "", draft: bool = False,
+                     error: bool = False) -> None:
+        """Write one passage of a routine in its discussion.
+
+        The routine's message, then the bot's reply: posted as a normal reply (unread, notification),
+        or kept as the discussion's draft when the owner chose « Brouillon avant envoi ».
+        """
+        with self.lock:
+            data = self._read()
+            chat = next((c for c in data["chats"] if c["id"] == chat_id), None)
+            if chat is None:
+                raise LookupError("Cette discussion n'existe plus.")
+            chat["messages"].append({"role": "user", "text": text})
+            if draft and not error:
+                previous = str(chat.get("draft") or "")
+                chat["draft"] = (previous + "\n\n" + reply) if previous else reply
+                chat["draft_at"] = int(time.time())
+                chat["updated_at"] = int(time.time())
+                self._write(data)
+                return
+            message = {"role": "assistant", "text": reply}
+            if model:
+                message["model"] = model
+            if error:
+                message["routine_error"] = True
+            chat["messages"].append(message)
+            chat["updated_at"] = int(time.time())
+            chat["unread"] = True
+            self._notice(data, {
+                "kind": "chat",
+                "title": chat["title"] or "AlwaysBot",
+                "text": reply[:140],
+                "chat_id": chat_id,
+                "unread": True,
+            })
+            self._write(data)
+
     def view(self, actor: str = OWNER) -> dict:
         data = self._read()
         actor = self.identity(actor)

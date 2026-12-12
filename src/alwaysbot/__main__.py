@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import html
 import json
 import os
@@ -33,6 +34,7 @@ from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.project_files import ProjectFiles
 from alwaysbot.projects import Board
+from alwaysbot.routines import BRUSSELS as ROUTINE_TZ, Routines
 from alwaysbot.provider import ProviderError
 from alwaysbot.studio import OWNER, Studio
 
@@ -76,6 +78,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     studio = Studio(bot.home / "studio.json", owner_aliases=owner_emails)
     connectors = Connectors(bot.home / "connectors.json")
     project_files = ProjectFiles(bot.home / "projects")
+    routines = Routines(bot.home / "routines.json")
     # Les machines se déclarent : this machine declares itself when AlwaysBot starts, then keeps declaring.
     pool = Pool(bot.home / "hosts.json")
     try:
@@ -250,6 +253,89 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     for project_id, root_id in kick_room_waiting:
         kick_room(project_id, [root_id])
 
+    # ---- Routines : heure, jour, et déclencheur. Historique de chaque passage. ----
+    routine_lock = threading.Lock()
+    routine_running: set[str] = set()
+    routine_kicked = threading.Event()
+    REASON_LABELS = {"schedule": "horaire", "trigger": "déclencheur", "manual": "lancée à la main"}
+
+    def routine_title(routine: dict) -> str:
+        return "Routine · " + str(routine.get("name") or "")
+
+    def routine_prompt(routine: dict, reason: str, slot, payload: str) -> str:
+        when = datetime.fromtimestamp(slot or time.time(), ROUTINE_TZ).strftime("%d/%m/%Y à %H:%M")
+        head = (
+            "Routine « " + str(routine.get("name") or "") + " » (" + REASON_LABELS.get(reason, reason) + ", " + when + ", heure de Bruxelles).\n"
+            "Exécute cette consigne et réponds par le résultat, prêt à être lu."
+        )
+        text = head + "\n\nConsigne :\n" + str(routine.get("instruction") or "")
+        if payload:
+            text += "\n\nDonnées reçues par le déclencheur :\n" + payload
+        return text
+
+    def run_routine(routine_id: str, reason: str, slot=None, payload: str = "") -> dict:
+        """Run one routine once and record the passage in its history."""
+        routine = routines.get(routine_id)
+        bot_id = str(routine.get("bot_id") or "")
+        if not studio.has_bot(bot_id):
+            return routines.skip_run(routine_id, reason, "skipped", "Le bot de cette routine n'existe plus.", slot)
+        if not routine.get("enabled") and reason != "manual":
+            return routines.skip_run(routine_id, reason, "skipped", "La routine est désactivée.", slot)
+        with routine_lock:
+            busy = routine_id in routine_running
+            if not busy:
+                routine_running.add(routine_id)
+        if busy:
+            return routines.skip_run(routine_id, reason, "skipped", "Le passage précédent n'était pas terminé.", slot)
+        try:
+            if studio.bot_paused(bot_id):
+                return routines.skip_run(routine_id, reason, "paused", "Le bot est en pause d'urgence : la routine n'a pas tourné.", slot)
+            run = routines.start_run(routine_id, reason, slot)
+            chat_id = ""
+            try:
+                chat_id = studio.routine_chat(bot_id, str(routine.get("chat_id") or ""), routine_title(routine))
+                routines.set_chat(routine_id, chat_id)
+                prompt = routine_prompt(routine, reason, slot, payload)
+                # Fresh context: each passage starts from the routine's own consigne, not from earlier passages.
+                reply = bot.chat(prompt, studio.bot_brief(chat_id), [], agent_id=bot_id)
+                note_spend(bot_id, reply)
+                if studio.bot_paused(bot_id):
+                    return routines.finish_run(run["id"], "paused", error="Le bot a été mis en pause pendant le passage : le résultat n'a pas été écrit.", chat_id=chat_id) or run
+                as_draft = studio.send_mode(OWNER) == "draft"
+                studio.post_routine(chat_id, prompt, str(reply), getattr(reply, "model", ""), draft=as_draft)
+                if not as_draft:
+                    inbox.touch(chat_id, ("Routine · " + str(reply))[:80], int(time.time()))
+                return routines.finish_run(run["id"], "draft" if as_draft else "ok", result=str(reply), chat_id=chat_id,
+                                           model=getattr(reply, "model", "")) or run
+            except Exception as exc:
+                error = str(exc) or exc.__class__.__name__
+                if chat_id:
+                    try:
+                        studio.post_routine(chat_id, routine_prompt(routine, reason, slot, payload), "La routine n'a pas pu répondre : " + error, error=True)
+                    except Exception:
+                        pass
+                return routines.finish_run(run["id"], "error", error=error, chat_id=chat_id) or run
+        finally:
+            with routine_lock:
+                routine_running.discard(routine_id)
+
+    def launch_routine(routine_id: str, reason: str, slot=None, payload: str = "") -> None:
+        threading.Thread(target=run_routine, args=(routine_id, reason, slot, payload), daemon=True).start()
+
+    def routine_scheduler() -> None:
+        """Every few seconds, run the routines whose time has come. Claimed slots are kept on disk."""
+        while True:
+            try:
+                for routine_id, slot in routines.due():
+                    launch_routine(routine_id, "schedule", slot)
+            except Exception:
+                pass
+            routine_kicked.wait(15)
+            routine_kicked.clear()
+
+    routines.recover()
+    threading.Thread(target=routine_scheduler, daemon=True).start()
+
     def offline_now(body: dict) -> bool:
         return bool(body.get("offline")) or not offline.state()["online"]
 
@@ -362,6 +448,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
         def do_GET(self):  # noqa: N802
             path, _, query = self.path.partition("?")
+            if path.startswith("/hooks/routines/"):
+                self._routine_hook(path, query)
+                return
             if path == "/":
                 self._send(200, PAGE, "text/html; charset=utf-8")
                 return
@@ -480,6 +569,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if not self._guard():
                 return
             if self._guest_blocked(path, self.GUEST_GET):
+                return
+            if path == "/v1/routines":
+                params = parse_qs(query)
+                bot_id = (params.get("bot") or [""])[0]
+                routine_id = (params.get("id") or [""])[0]
+                try:
+                    if routine_id:
+                        self._send(200, {"routine": routines.get(routine_id), "history": routines.history(routine_id)})
+                    else:
+                        self._send(200, {"routines": routines.list(bot_id)})
+                except LookupError as exc:
+                    self._send(404, {"error": str(exc)})
                 return
             if path == "/v1/studio":
                 self._send(200, studio.view(self._me()))
@@ -614,6 +715,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
         def do_POST(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if path.startswith("/hooks/routines/"):
+                # Déclencheur : the secret is in the URL or a header; no session is needed.
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(length, 20000)).decode("utf-8", "replace") if length > 0 else ""
+                self._routine_hook(path, self.path.partition("?")[2], raw)
+                return
             try:
                 body = self._body()
             except json.JSONDecodeError:
@@ -803,6 +910,50 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": str(exc)})
                         return
                     self._send(200, {"bot": saved})
+                    return
+                if path == "/v1/routines":
+                    bot_id = str(body.get("bot_id") or "")
+                    if not studio.has_bot(bot_id):
+                        self._send(404, {"error": "Ce bot n'existe plus."})
+                        return
+                    try:
+                        routine = routines.create(bot_id, body)
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"routine": routine})
+                    return
+                if path in ("/v1/routines/update", "/v1/routines/enable", "/v1/routines/secret"):
+                    routine_id = str(body.get("id") or "")
+                    try:
+                        if path.endswith("/enable"):
+                            routine = routines.set_enabled(routine_id, bool(body.get("enabled")))
+                        elif path.endswith("/secret"):
+                            routine = routines.new_secret(routine_id)
+                        else:
+                            routine = routines.update(routine_id, body)
+                    except (LookupError, ValueError) as exc:
+                        self._routine_error(exc)
+                        return
+                    self._send(200, {"routine": routine})
+                    return
+                if path == "/v1/routines/delete":
+                    try:
+                        routines.delete(str(body.get("id") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"ok": True})
+                    return
+                if path == "/v1/routines/run":
+                    routine_id = str(body.get("id") or "")
+                    try:
+                        routines.get(routine_id)
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    run = run_routine(routine_id, "manual")
+                    self._send(200, {"run": run, "routine": routines.get(routine_id), "history": routines.history(routine_id)})
                     return
                 if path == "/v1/bots/pause":
                     paused = bool(body.get("paused"))
@@ -1169,6 +1320,33 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 self._send(code, {"error": str(exc)})
                 return
             self._send(404, {"error": "not found"})
+
+        def _routine_hook(self, path: str, query: str, raw: str = "") -> None:
+            parts = path[len("/hooks/routines/"):].split("/")
+            routine_id = unquote(parts[0]) if parts else ""
+            given = unquote(parts[1]) if len(parts) > 1 else ""
+            if not given:
+                given = (parse_qs(query).get("token") or [""])[0]
+            if not given:
+                given = (self.headers.get("X-AlwaysBot-Secret") or "").strip()
+            if not given:
+                auth = (self.headers.get("Authorization") or "").strip()
+                given = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            routine = routines.check_secret(routine_id, given)
+            if routine is None:
+                self._send(404, {"error": "Déclencheur inconnu ou secret incorrect."})
+                return
+            payload = raw.strip()
+            if not payload and "data" in parse_qs(query):
+                payload = (parse_qs(query).get("data") or [""])[0]
+            payload = payload[:4000]
+            run = run_routine(routine_id, "trigger", None, payload)
+            self._send(200, {"ok": run.get("status") in ("ok", "draft"), "routine": routine.get("name"), "run": {
+                key: run.get(key) for key in ("id", "status", "reason", "started_at", "duration_ms", "error")
+            }})
+
+        def _routine_error(self, exc: Exception) -> None:
+            self._send(404 if isinstance(exc, LookupError) else 400, {"error": str(exc)})
 
         def log_message(self, fmt: str, *args) -> None:
             return
