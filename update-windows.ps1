@@ -19,6 +19,11 @@ if (Test-Path $root) {
     $data = Join-Path $app "data"
     if (Test-Path $envFile) { Copy-Item $envFile (Join-Path $keep ".env") }
     if (Test-Path $data) { Copy-Item $data (Join-Path $keep "data") -Recurse }
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $backup = Join-Path $env:USERPROFILE "AlwaysBot-backups\$stamp"
+    New-Item -ItemType Directory -Force -Path $backup | Out-Null
+    if (Test-Path $envFile) { Copy-Item $envFile (Join-Path $backup ".env") }
+    if (Test-Path $data) { Copy-Item $data (Join-Path $backup "data") -Recurse }
     Remove-Item $root -Recurse -Force
 }
 Expand-Archive (Join-Path $env:USERPROFILE "alwaysbot.zip") -DestinationPath $root -Force

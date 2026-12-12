@@ -26,6 +26,7 @@ class Studio:
             self._write({"seq": 0, "bots": [], "projects": [], "chats": []})
             for name, role, color in SEED:
                 self.add_bot(name, role, color)
+        self.ensure_bot("Grokcraft", "Améliore AlwaysBot, une ligne du cahier à la fois, après une sauvegarde.", "#d0d0d0", "🛠")
 
     def _read(self) -> dict:
         data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -70,6 +71,12 @@ class Studio:
         self._write(data)
         self._ensure_home(bot)
         return bot
+
+    def ensure_bot(self, name: str, role: str, color: str, icon: str) -> None:
+        data = self._read()
+        if any(bot["name"] == name for bot in data["bots"]):
+            return
+        self.add_bot(name, role, color, icon)
 
     def _ensure_home(self, bot: dict) -> Path:
         folder = self.path.parent / bot["home"]
