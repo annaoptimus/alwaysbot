@@ -5,7 +5,7 @@ AlwaysBot est un seul projet. Il utilise les ordinateurs qui sont allumés et jo
 | Machine | Rôle | Sert à |
 |---|---|---|
 | Ce PC Windows | léger | la page, les discussions, les tâches courantes |
-| DGX Spark, puis plusieurs | calcul, le premier est pour Othman | les modèles locaux, le travail lourd |
+| DGX Spark, puis plusieurs | calcul partagé | Megatron pour Othman, AlwaysBot à côté, sans mélange |
 | UGREEN | stockage | fichiers, sauvegardes, modèles entreposés |
 | Anna Raspberry | toujours allumé | surveillance, SMS, tâches légères |
 
