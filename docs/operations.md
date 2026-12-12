@@ -96,6 +96,7 @@ En avion, on ne choisit pas un mode à chaque message. Avant le décollage, « P
 - Depuis n'importe quel ordinateur, on voit et on utilise ceux qui sont allumés (style Grok)
 - Liste des appareils en ligne ou éteints
 - S'appuie sur Tailscale
+- Le travail va sur la machine qui a la ressource : ce PC, le Spark ou le UGREEN. Voir `docs/hosts.md`
 - Si la machine est éteinte, la tâche attend qu'elle se rallume
 - Une seule prise de contrôle de l'écran à la fois
 

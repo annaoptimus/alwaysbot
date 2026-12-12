@@ -1,0 +1,41 @@
+"""Pick a machine that is on and has what the task needs."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+class Pool:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.path.exists():
+            self._write({"hosts": []})
+
+    def _read(self) -> dict:
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def _write(self, data: dict) -> None:
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def add(self, name: str, offers: list[str]) -> dict:
+        data = self._read()
+        host = {"name": name, "offers": offers, "online": True}
+        data["hosts"] = [h for h in data["hosts"] if h["name"] != name]
+        data["hosts"].append(host)
+        self._write(data)
+        return host
+
+    def set_online(self, name: str, online: bool) -> None:
+        data = self._read()
+        for host in data["hosts"]:
+            if host["name"] == name:
+                host["online"] = online
+        self._write(data)
+
+    def choose(self, need: str) -> dict | None:
+        for host in self._read()["hosts"]:
+            if host["online"] and need in host["offers"]:
+                return host
+        return None
