@@ -1,6 +1,8 @@
 # Cahier AlwaysBot
 
-Grokcraft lit ce fichier. Toutes les 15 minutes, si la ligne précédente est terminée, il coche la première ligne `- [ ]` encore ouverte. Une seule ligne par passage. Le PC peut être éteint : le résultat est poussé sur GitHub. Le PC le prend au prochain double-clic sur AlwaysBot, après une sauvegarde.
+Grokcraft lit ce fichier. Toutes les 5 minutes, si la ligne précédente est terminée, il coche la première ligne `- [ ]` encore ouverte. Une seule ligne par passage. Le PC peut être éteint : le résultat est poussé sur GitHub. Le PC le prend au prochain double-clic sur AlwaysBot, après une sauvegarde.
+
+Références, sans les copier : Grok (bots, projets, discussions, interface sombre et simple), ChatGPT (projets, historique, modèle visible), Claude (projets, connecteurs), Mausbot (ordinateur toujours allumé, canaux), Hermes (plusieurs modèles et abonnements), Buzz de Block, https://github.com/block/buzz . Othman : les humains et les agents sont dans les mêmes projets, ils se parlent, ils voient le même travail.
 
 Produit : des bots permanents, avec projets et discussions, utilisables sur le PC et le téléphone. L'écran ressemble à Grok : liste à gauche, discussion au centre. Pas de Kanban sur l'accueil.
 
@@ -18,6 +20,7 @@ Déjà en place : discussions, bots, icônes, projets, épingler, monter, mémoi
 - [ ] Agenda, Drive, puis Slack, sur le même modèle que Gmail.
 - [ ] Inviter quelqu'un sur un projet : conversation privée, mémoire du projet commune.
 - [ ] Notification quand une réponse arrive et que la page n'est pas ouverte.
+- [ ] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
 - [ ] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 
 ## Plus tard
