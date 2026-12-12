@@ -28,6 +28,7 @@ from alwaysbot.connectors import (
     scope_granted,
     slack_auth_url,
 )
+from alwaysbot.hosts import Pool, local_name
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.project_files import ProjectFiles
@@ -75,6 +76,24 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     studio = Studio(bot.home / "studio.json", owner_aliases=owner_emails)
     connectors = Connectors(bot.home / "connectors.json")
     project_files = ProjectFiles(bot.home / "projects")
+    # Les machines se déclarent : this machine declares itself when AlwaysBot starts, then keeps declaring.
+    pool = Pool(bot.home / "hosts.json")
+    try:
+        pool.declare_self(local_name(bot.home))
+    except (OSError, ValueError):
+        pass
+    heartbeat_every = max(5.0, pool.stale_after / 3)
+
+    def keep_declaring() -> None:
+        while True:
+            time.sleep(heartbeat_every)
+            try:
+                if pool.self_name:
+                    pool.declare_self(pool.self_name)
+            except Exception:
+                pass
+
+    threading.Thread(target=keep_declaring, daemon=True).start()
     oauth_pending: dict[str, tuple[str, str]] = {}
 
     def note_spend(bot_id: str, reply) -> None:
@@ -393,6 +412,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
                 return
+            if path == "/v1/hosts":
+                self._send(200, pool.view())
+                return
             if path.startswith("/v1/connectors/") and path.endswith("/start"):
                 service = path[len("/v1/connectors/"):-len("/start")]
                 if service in GOOGLE_SERVICES:
@@ -509,11 +531,46 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 gate.logout(self._token())
                 self._send(200, {"ok": True}, headers={"Set-Cookie": "alwaysbot=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"})
                 return
+            if path == "/v1/hosts/declare" and not gate.email_for(self._token()):
+                # Another machine declares itself with the session token it got by signing in.
+                given = (self.headers.get("Authorization") or "").strip()
+                bearer = given[7:].strip() if given.lower().startswith("bearer ") else ""
+                if not bearer or not gate.email_for(bearer):
+                    self._send(401, {"error": "connexion requise"})
+                    return
+                if studio.identity(gate.email_for(bearer) or "") != OWNER:
+                    self._send(403, {"error": "Une machine n'entre dans le projet que si son owner l'a autorisée."})
+                    return
+                try:
+                    name = str(body.get("name") or "")
+                    if not name.strip():
+                        raise ValueError("Il manque le nom de la machine.")
+                    offers = body.get("offers")
+                    if pool.self_name and name.strip() == pool.self_name:
+                        raise ValueError("Ce nom est celui de cette machine.")
+                    host = pool.declare(name, offers)
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                self._send(200, {"machine": host, "hosts": pool.view()})
+                return
             if not self._guard():
                 return
             if self._guest_blocked(path, self.GUEST_POST):
                 return
             me = self._me()
+            if path == "/v1/hosts/declare":
+                try:
+                    name = str(body.get("name") or "").strip()
+                    if not name or name == pool.self_name:
+                        host = pool.declare_self(pool.self_name or local_name(bot.home))
+                    else:
+                        host = pool.declare(name, body.get("offers"))
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                self._send(200, {"machine": host, "hosts": pool.view()})
+                return
             try:
                 if path == "/v1/bots":
                     self._send(200, {"bot": studio.add_bot(str(body.get("name") or ""), str(body.get("role") or ""), str(body.get("color") or ""), str(body.get("icon") or ""))})

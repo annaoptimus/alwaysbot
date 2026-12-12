@@ -82,6 +82,20 @@
   #pause-banner .pause-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
   #pause-banner button { border: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255,255,255,.1); color: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
   #pause-banner button:hover { background: rgba(255,255,255,.18); }
+  /* Les machines : celles qui se déclarent, et pourquoi une machine est éteinte. */
+  .machines { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .machines-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .machines-bar .muted { flex: 1 1 180px; min-width: 0; font-size: 13px; }
+  .machine { background: #141414; border-radius: 12px; padding: 12px; display: grid; gap: 6px; }
+  .machine-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .machine-top .name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-weight: 560; }
+  .machine-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #b8f0cc; white-space: nowrap; }
+  .machine-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #4cc27a; }
+  .machine.off .machine-state { color: #ff9b8a; }
+  .machine.off .machine-state::before { background: #e0604c; }
+  .machine .why { color: #ffb3a6; font-size: 13px; overflow-wrap: anywhere; }
+  .machine .meta-line { color: #9a9a9a; font-size: 13px; overflow-wrap: anywhere; }
+  .machine-self { color: #9a9a9a; font-size: 12px; border: 1px solid #2c2c2c; border-radius: 999px; padding: 1px 8px; }
   #composer { display: flex; gap: 8px; align-items: center; width: min(760px, calc(100% - 24px)); margin: 0 auto 12px; background: #161616; border-radius: 26px; padding: 6px 8px 6px 14px; }
   #composer input { flex: 1; background: transparent; border: 0; font-size: 16px; padding: 10px 0; }
   #composer input:focus { outline: none; }
@@ -865,6 +879,7 @@ function paintSide() {
     '<button class="new" id="new-chat" type="button">+ Nouvelle discussion</button>' +
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
+    (isOwner() ? '<button class="new" id="open-machines" type="button">Machines</button>' : '') +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
     (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span>' + (bot.paused ? PAUSE_MARK : '') + '<button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
@@ -914,6 +929,7 @@ function bindSide() {
   bind("#new-chat", "onclick", () => () => openNewChat());
   bind("#open-library", "onclick", () => () => showLibrary());
   bind("#open-connectors", "onclick", () => () => showConnectors());
+  bind("#open-machines", "onclick", () => () => showMachines());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
   bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
   document.querySelectorAll("[data-restore]").forEach((button) => {
@@ -1038,6 +1054,55 @@ async function showConnectors() {
       showConnectors();
     };
   });
+}
+function machineAgo(seconds) {
+  if (seconds === null || seconds === undefined) return "jamais déclarée";
+  if (seconds < 60) return "il y a " + seconds + " s";
+  if (seconds < 3600) return "il y a " + Math.floor(seconds / 60) + " min";
+  if (seconds < 86400) return "il y a " + Math.floor(seconds / 3600) + " h";
+  return "il y a " + Math.floor(seconds / 86400) + " j";
+}
+function paintMachines(data) {
+  const machines = data.machines || [];
+  const summary = machines.length + (machines.length > 1 ? " machines" : " machine") + " · " + (data.on || 0) + " allumée" + ((data.on || 0) > 1 ? "s" : "") +
+    ((data.off || 0) ? " · " + data.off + " éteinte" + (data.off > 1 ? "s" : "") : "");
+  log.innerHTML = '<div class="machines">' +
+    '<div class="machines-bar"><span class="muted">' + escapeHtml(summary) + '. Une machine sans déclaration depuis ' + (data.stale_after || 90) + ' s est traitée comme éteinte ; les autres continuent.</span>' +
+    '<button class="ghost" id="machines-refresh" type="button">Actualiser</button>' +
+    '<button class="ghost" id="machines-declare" type="button">Déclarer cette machine</button></div>' +
+    (machines.length ? machines.map((machine) =>
+      '<div class="machine' + (machine.on ? "" : " off") + '">' +
+      '<div class="machine-top"><span class="name">' + escapeHtml(machine.name) + '</span>' +
+      (machine.self ? '<span class="machine-self">cette machine</span>' : '') +
+      '<span class="machine-state">' + (machine.on ? (machine.busy ? "Allumée · occupée" : "Allumée") : "Éteinte") + '</span></div>' +
+      (machine.on ? '' : '<div class="why">Pourquoi : ' + escapeHtml(machine.reason || "pas de réponse") + '</div>') +
+      '<div class="meta-line">Offre : ' + escapeHtml((machine.offers || []).join(", ") || "rien d'indiqué") + '</div>' +
+      '<div class="meta-line">Dernière déclaration : ' + escapeHtml(machineAgo(machine.ago)) +
+      (machine.last_seen ? " (" + escapeHtml(new Date(machine.last_seen * 1000).toLocaleString("fr-BE", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) + ")" : "") + '</div>' +
+      '</div>').join("") : '<div class="none">Aucune machine déclarée.</div>') +
+    '<p class="muted" id="machines-note" role="status" style="font-size:13px;margin:0"></p></div>';
+  document.getElementById("machines-refresh").onclick = () => showMachines(true);
+  document.getElementById("machines-declare").onclick = async () => {
+    const result = await api("/v1/hosts/declare", {});
+    if (result.error) { toast(result.error); return; }
+    if (view.kind !== "machines") return;
+    paintMachines(result.hosts || await api("/v1/hosts"));
+    document.getElementById("machines-note").textContent = "Cette machine s'est déclarée à " + new Date().toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) + ".";
+  };
+}
+async function showMachines(keepNote) {
+  leaveRoom();
+  setHeadActions("");
+  closeDrawer();
+  current = null;
+  view = {kind: "machines", id: ""};
+  paintPauseBanner();
+  document.getElementById("title").textContent = "Machines";
+  const data = await api("/v1/hosts");
+  if (view.kind !== "machines") return;
+  if (data.error) { log.innerHTML = '<div class="none">' + escapeHtml(data.error) + '</div>'; return; }
+  paintMachines(data);
+  if (keepNote === true) document.getElementById("machines-note").textContent = "État actualisé à " + new Date().toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) + ".";
 }
 function fileIcon(file) {
   const type = file.type || "";

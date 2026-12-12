@@ -44,7 +44,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Notification quand une réponse arrive et que la page n'est pas ouverte.
 - [x] Avertissement quand un bot dépense trop.
 - [x] Pause d'urgence du bot.
-- [ ] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
+- [x] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
 - [ ] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 
 ## Plus tard
