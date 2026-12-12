@@ -73,6 +73,7 @@ class Studio:
             bot.setdefault("memory", [])
             bot.setdefault("home", "agents/" + bot["id"])
             bot.setdefault("hidden", False)
+            bot.setdefault("instructions", "")
         for index, project in enumerate(data["projects"]):
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
@@ -157,6 +158,40 @@ class Studio:
                 encoding="utf-8",
             )
         return folder
+
+    def set_instructions(self, bot_id: str, text: str) -> dict:
+        """Save the instructions of one bot. They are sent to the model on every message of that bot."""
+        clean = str(text or "").replace("\r\n", "\n").strip()
+        if len(clean) > 8000:
+            raise ValueError("Les instructions sont trop longues : 8000 caractères au plus.")
+        data = self._read()
+        for bot in data["bots"]:
+            if bot["id"] == bot_id:
+                bot["instructions"] = clean
+                self._write(data)
+                return bot
+        raise LookupError("Ce bot n'existe plus.")
+
+    def bot_brief(self, chat_id: str) -> str:
+        """What identifies the bot of a discussion: its name, its role, its instructions, its memory."""
+        data = self._read()
+        chat = next((c for c in data["chats"] if c["id"] == chat_id), None)
+        if not chat:
+            return ""
+        bot = next((b for b in data["bots"] if b["id"] == chat.get("bot_id")), None)
+        if not bot:
+            return ""
+        parts = ["Tu es " + bot["name"] + ", un bot AlwaysBot."]
+        role = str(bot.get("role") or "").strip()
+        if role:
+            parts.append("Ton rôle : " + role)
+        instructions = str(bot.get("instructions") or "").strip()
+        if instructions:
+            parts.append("Tes instructions :\n" + instructions)
+        memory = [str(m).strip() for m in bot.get("memory") or [] if str(m).strip()]
+        if memory:
+            parts.append("Ce que tu dois retenir :\n" + "\n".join("- " + m for m in memory))
+        return "\n\n".join(parts)
 
     def hide_bot(self, bot_id: str, hidden: bool) -> dict:
         """Hide a bot from the list, or bring it back. Its folder, memory and discussions stay."""

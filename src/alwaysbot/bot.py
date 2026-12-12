@@ -31,8 +31,20 @@ class Bot:
             self.memory.write_stable("tools.md", TOOL_GUIDE)
         self._post = post
 
-    def chat(self, text: str) -> str:
-        messages = self.memory.messages(text)
+    @staticmethod
+    def _with_brief(messages: list[dict], brief: str) -> list[dict]:
+        """Put the bot's own instructions in the system message, after the stable prefix."""
+        brief = (brief or "").strip()
+        if not brief:
+            return messages
+        if messages and messages[0].get("role") == "system":
+            messages[0] = {"role": "system", "content": messages[0]["content"] + "\n\n" + brief}
+        else:
+            messages.insert(0, {"role": "system", "content": brief})
+        return messages
+
+    def chat(self, text: str, brief: str = "") -> str:
+        messages = self._with_brief(self.memory.messages(text), brief)
         reply = ""
         for _ in range(6):
             kwargs = {"tools": TOOL_SPECS}
@@ -69,12 +81,12 @@ class Bot:
         self.memory.add_turn("assistant", reply)
         return reply
 
-    def reply_local(self, text: str) -> str:
+    def reply_local(self, text: str, brief: str = "") -> str:
         """Answer without the online model, from memory on this device."""
         local = (self.config.get("routing") or {}).get("local")
         if isinstance(local, dict) and local.get("base_url") and local.get("model"):
             try:
-                messages = self.memory.messages(text)
+                messages = self._with_brief(self.memory.messages(text), brief)
                 kwargs = {}
                 if self._post is not None:
                     kwargs["post"] = self._post

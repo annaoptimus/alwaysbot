@@ -43,7 +43,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     def improve_pending() -> None:
         for item in offline.take_to_improve():
             try:
-                cloud = bot.chat(item["text"])
+                cloud = bot.chat(item["text"], studio.bot_brief(str(item.get("thread") or "")))
             except ProviderError:
                 offline.release(item["id"])
                 continue
@@ -278,13 +278,21 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     self._send(200, {"item": item})
                     return
-                if path == "/v1/bots/hide":
+                if path == "/v1/bots/instructions":
                     try:
-                        bot = studio.hide_bot(str(body.get("id") or ""), bool(body.get("hidden")))
+                        saved = studio.set_instructions(str(body.get("id") or ""), str(body.get("instructions") or ""))
                     except LookupError as exc:
                         self._send(404, {"error": str(exc)})
                         return
-                    self._send(200, {"bot": bot})
+                    self._send(200, {"bot": saved})
+                    return
+                if path == "/v1/bots/hide":
+                    try:
+                        hidden_bot = studio.hide_bot(str(body.get("id") or ""), bool(body.get("hidden")))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"bot": hidden_bot})
                     return
                 if path == "/v1/projects/files":
                     project_id = str(body.get("project") or "")
@@ -367,7 +375,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             offline.enqueue(text, thread)
                             self._send(200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."})
                             return
-                        local_reply = bot.reply_local(text)
+                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")))
                         offline.enqueue(text, thread, local_reply)
                         chat_id = str(body.get("chat_id") or "")
                         if chat_id:
@@ -375,7 +383,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             studio.add_message(chat_id, "assistant", local_reply)
                         self._send(200, {"status": mode, "reply": local_reply})
                         return
-                    reply = bot.chat(text)
+                    reply = bot.chat(text, studio.bot_brief(str(body.get("chat_id") or "")))
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
                     chat_id = str(body.get("chat_id") or "")
@@ -400,7 +408,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(200, {"reply": "", "sent": 0})
                         return
                     text = "\n".join(item["text"] for item in waiting)
-                    reply = bot.chat(text)
+                    threads = {str(item.get("thread") or "") for item in waiting}
+                    brief = studio.bot_brief(threads.pop()) if len(threads) == 1 else ""
+                    reply = bot.chat(text, brief)
                     self._send(200, {"reply": reply, "sent": len(waiting)})
                     return
                 if path == "/v1/offline/dismiss":

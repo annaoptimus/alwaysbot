@@ -88,6 +88,16 @@
   .actions button:hover { background: #303030; }
   .actions .primary { background: #f3f3f3; color: #000; }
   .actions .primary:hover { background: #fff; }
+  #instr { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #instr.on { display: grid; }
+  #instr form { width: min(560px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+  #instr h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+  #instr .hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.4; }
+  #instr textarea { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font: inherit; font-size: 16px; color: inherit; width: 100%; min-height: 220px; max-height: 55vh; resize: vertical; line-height: 1.45; }
+  #instr textarea:focus { outline: none; border-color: #666; }
+  #instr-count { margin: 0; color: #777; font-size: 12px; text-align: right; }
+  #instr-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #instr-error:empty { display: none; }
   .actions .primary:disabled { background: #555; color: #bbb; cursor: default; }
   .row { -webkit-touch-callout: none; }
   .hidden-toggle { color: #9a9a9a; font-size: 14px; margin-top: 2px; }
@@ -192,6 +202,19 @@
     </div>
   </form>
 </div>
+<div id="instr">
+  <form id="instr-form">
+    <h1 id="instr-title">Instructions</h1>
+    <p class="hint">Ce texte part au modèle à chaque message de ce bot, avec son nom, son rôle et sa mémoire.</p>
+    <textarea id="instr-text" maxlength="8000" placeholder="Ex. : Tu réponds en français, en phrases courtes. Tu es l'assistant du cabinet…" aria-label="Instructions du bot"></textarea>
+    <p id="instr-count"></p>
+    <p id="instr-error"></p>
+    <div class="actions">
+      <button type="button" id="instr-cancel">Annuler</button>
+      <button class="primary" id="instr-save" type="submit">Enregistrer</button>
+    </div>
+  </form>
+</div>
 <div id="modal">
   <form id="create">
     <h1 id="modal-title">Nouveau</h1>
@@ -281,6 +304,55 @@ document.addEventListener("keydown", (event) => {
 });
 window.addEventListener("resize", hidePop);
 document.getElementById("side").addEventListener("scroll", hidePop);
+let instructing = null;
+function instrCount() {
+  const text = document.getElementById("instr-text").value;
+  document.getElementById("instr-count").textContent = text.length + " / 8000";
+}
+function openInstructions(botId) {
+  const bot = botBy(botId);
+  if (!bot) return;
+  instructing = {id: bot.id, before: bot.instructions || ""};
+  document.getElementById("instr-title").textContent = "Instructions de " + bot.name;
+  const area = document.getElementById("instr-text");
+  area.value = instructing.before;
+  document.getElementById("instr-error").textContent = "";
+  instrCount();
+  document.getElementById("instr").className = "on";
+  setTimeout(() => { area.focus(); }, 30);
+}
+function closeInstructions() {
+  document.getElementById("instr").className = "";
+  instructing = null;
+}
+document.getElementById("instr-cancel").onclick = closeInstructions;
+document.getElementById("instr").onclick = (event) => { if (event.target.id === "instr") closeInstructions(); };
+document.getElementById("instr-text").oninput = instrCount;
+document.getElementById("instr-text").onkeydown = (event) => {
+  if (event.key === "Escape") { event.preventDefault(); closeInstructions(); }
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); document.getElementById("instr-form").requestSubmit(); }
+};
+document.getElementById("instr-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!instructing) return;
+  const target = instructing;
+  const text = document.getElementById("instr-text").value.trim();
+  const error = document.getElementById("instr-error");
+  if (text === target.before.trim()) { closeInstructions(); return; }
+  const save = document.getElementById("instr-save");
+  save.disabled = true;
+  try {
+    const result = await api("/v1/bots/instructions", {id: target.id, instructions: text});
+    if (result.error) { error.textContent = result.error; return; }
+    closeInstructions();
+    await load();
+    toast(text ? "Instructions enregistrées" : "Instructions effacées");
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "L'enregistrement n'a pas marché. Réessaie.";
+  } finally {
+    save.disabled = false;
+  }
+};
 function toast(text) {
   const node = document.getElementById("toast");
   node.textContent = text;
@@ -522,6 +594,7 @@ function bindSide() {
         {label: "Renommer", run: () => openRename("bot", bot.id)},
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
+        {label: "Instructions", run: () => openInstructions(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
         {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")},
         {label: "Cacher", run: () => setHidden(bot, true)}
