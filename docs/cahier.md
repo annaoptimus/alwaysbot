@@ -22,7 +22,7 @@ Les bots se diagnostiquent tout seuls, et entre eux, sans attendre qu'on voie le
 
 Chaque agent a son dossier. Le Linux séparé viendra sur Ubuntu, pas sur ce Windows. Les bots doivent pouvoir coder comme Claude Code, et connaître la finance, l'e-commerce, le dropshipping, la comptabilité, au point de construire un système du genre d'Odoo. Ça s'ajoute par des instructions et des skills, pas en une fois.
 
-Plus tard, pas maintenant : voix, caméra, conférence, maison, navigateur dans l'environnement, numéro de téléphone, location d'un agent, robots.
+Plus tard, pas maintenant : voix, caméra, conférence, maison, navigateur dans l'environnement, numéro de téléphone, location d'un agent, robots. Une version visuelle du genre de Simville, une ville qu'on fait évoluer, s'ajoute après la liste en cours. Elle grandit ensuite, elle ne remplace pas l'écran des discussions.
 
 ## Déjà en place
 
@@ -51,4 +51,4 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 
 ## Plus tard
 
-Voix, caméra, conférence, maison, navigateur, pages, panier, téléphone payant, location d'agent, robots. On ne les commence pas tant que la liste du dessus n'est pas cochée.
+Voix, caméra, conférence, maison, navigateur, pages, panier, téléphone payant, location d'agent, robots. Une ville visuelle, dans l'esprit de Simville, qu'on fait évoluer par étapes. On ne commence rien de cette section tant que la liste du dessus n'est pas cochée.
