@@ -20,9 +20,11 @@ Un projet se partage. On invite, on peut rejeter, sauf l'admin. Chacun a sa conv
 
 Les bots se diagnostiquent tout seuls, et entre eux, sans attendre qu'on voie le bug. On suit le coût par bot, avec un avertissement avant le plafond. Pause d'urgence. Brouillon ou envoi direct. Routines. Notifications sur le téléphone et le PC. Recherche. Fichiers du projet, et plus tard les factures, commandes, réservations. Modèles de bots, héritage avec ou sans données privées. Effacement des données. Depuis n'importe quel ordinateur, on atteint les machines allumées.
 
-Chaque agent a son dossier. Le Linux séparé viendra sur Ubuntu, pas sur ce Windows. Les bots doivent pouvoir coder comme Claude Code, et connaître la finance, l'e-commerce, le dropshipping, la comptabilité, au point de construire un système du genre d'Odoo. Ça s'ajoute par des instructions et des skills, pas en une fois.
+Chaque agent a son dossier. Le Linux séparé est prévu sur le Spark, sans toucher à Megatron. Les bots doivent pouvoir coder comme Claude Code, et connaître la finance, l'e-commerce, le dropshipping, la comptabilité, au point de construire un système du genre d'Odoo. Ça s'ajoute par des instructions et des skills.
 
-Plus tard, pas maintenant : voix, caméra, conférence, maison, navigateur dans l'environnement, numéro de téléphone, location d'un agent, robots. Une version visuelle du genre de Simville, une ville qu'on fait évoluer, s'ajoute après la liste en cours. Elle grandit ensuite, elle ne remplace pas l'écran des discussions.
+Rien de ce qui a été demandé n'est facultatif. La section À faire est la liste exhaustive. Grokcraft la prend dans l'ordre, une ligne à la fois. Il n'y a plus de section à ignorer.
+
+La ville visuelle reprend l'idée de Simville et de Villesims, pas leur aspect. Villesims n'est ni assez beau, ni assez clair, ni assez intuitif. La version AlwaysBot doit être nettement plus belle et se comprendre sans mode d'emploi. Elle grandit ensuite. Elle ne remplace pas l'écran des discussions.
 
 ## Déjà en place
 
@@ -48,7 +50,31 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 - [ ] Dans la pièce commune, la réponse d'un agent qui mentionne un autre agent le fait répondre à son tour, dans le même fil.
 - [ ] L'invitation d'une personne ouvre vraiment son accès, pas seulement un nom noté sur le projet.
+- [ ] Étoile, marqueurs de projet, et une activité remonte la discussion sans passer devant les épinglées.
+- [ ] Brouillon avant envoi, ou envoi direct, au choix.
+- [ ] Hors ligne : demander avant d'envoyer, répondre seulement ici, ou répondre ici puis améliorer au retour en disant ce qui a changé.
+- [ ] Rôles Owner, Manager, Collaborator. Le manager invite. Personne ne rejette l'owner.
+- [ ] Routines : heure, jour, et déclencheur. Historique de chaque passage.
+- [ ] Le bot code dans son dossier : lire, modifier, lancer une commande, comme Claude Code.
+- [ ] Skills : finance, comptabilité, e-commerce, dropshipping, et construction d'un système du genre d'Odoo.
+- [ ] Mémoire en graphe, qu'on peut voir.
+- [ ] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
+- [ ] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
+- [ ] Sauvegarde régulière, et restauration.
+- [ ] Journal : invitations, dépenses, envois.
+- [ ] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
+- [ ] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
+- [ ] Connecter un compte pour récupérer factures, commandes ou réservations.
+- [ ] Modèle de bot : on le copie avec ou sans ses données privées.
+- [ ] Maison : piloter des appareils, dans l'esprit de Home Assistant.
+- [ ] Voix : parler à un bot, et à plusieurs en même temps.
+- [ ] Caméra en direct : le bot voit, commente, peut servir d'interprète ou d'aide sur place.
+- [ ] Email propre à un bot. Numéro de téléphone en option, payant.
+- [ ] Paiement : à l'usage ou au mois, pour que le projet tienne. Location d'un agent.
+- [ ] Ville visuelle, première version : une carte claire, peu de boutons, plus belle et plus intuitive que Villesims. On comprend quoi faire sans explication.
+- [ ] Ville visuelle, ensuite : l'agrandir par étapes, sans revenir à l'aspect de Villesims.
+- [ ] Robots : un bot pourra plus tard habiter un corps. On prépare l'interface, on ne branche pas de machine.
 
-## Plus tard
+## Références à ne pas recopier telles quelles
 
-Voix, caméra, conférence, maison, navigateur, pages, panier, téléphone payant, location d'agent, robots. Une ville visuelle, dans l'esprit de Simville, qu'on fait évoluer par étapes. On ne commence rien de cette section tant que la liste du dessus n'est pas cochée.
+Villesims et Simville donnent l'idée d'une ville. Leur écran actuel n'est pas le modèle : pas assez beau, pas assez intuitif. Grok, ChatGPT, Claude, Mausbot, Hermes et Buzz (https://github.com/block/buzz) donnent les fonctions. L'écran des discussions reste celui de Grok.

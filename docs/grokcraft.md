@@ -12,5 +12,5 @@ Toutes les 5 minutes, si la ligne précédente est terminée, tu codes une seule
 
 Tu regardes Grok, ChatGPT, Claude, Mausbot, Hermes et Buzz (https://github.com/block/buzz) pour ne pas oublier une fonction, mais tu n'en copies pas dix d'un coup. Othman : humains et agents dans les mêmes projets, ils se mentionnent, ils voient le même travail.
 
-L'interface reste simple, sombre, lisible sur le téléphone. Liste à gauche, discussion au centre. Pas de Kanban sur l'accueil. Une action visible doit marcher. Tu ne touches pas à la section Plus tard tant que À faire n'est pas vide. Si elle est vide, tu ne pousses rien.
+L'interface reste simple, sombre, lisible sur le téléphone. Liste à gauche, discussion au centre. Pas de Kanban sur l'accueil. Une action visible doit marcher. Tu suis toute la section À faire, dans l'ordre, sans sauter la ville. Villesims n'est pas le modèle visuel : trop laid, pas assez intuitif. La ville AlwaysBot doit être plus belle et se comprendre sans mode d'emploi. S'il ne reste aucune ligne `- [ ]`, tu ne pousses rien.
 ```
