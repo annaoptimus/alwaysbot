@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 import unicodedata
 from pathlib import Path
 
+from alwaysbot import skills as skill_catalog
+
 COLORS = ["#7c5cff", "#3dd68c", "#5aa7ff", "#f5c542", "#ff8a3d", "#f25c8a", "#e85d4c", "#d0d0d0"]
 ICONS = ["🦷", "💼", "🏠", "✈️", "📈", "⌨️", "🤖", "📦", "🔧", "📚"]
 
@@ -132,6 +134,7 @@ class Studio:
             bot.setdefault("hidden", False)
             bot.setdefault("instructions", "")
             bot.setdefault("paused", False)
+            bot.setdefault("skills", [])
         for index, project in enumerate(data["projects"]):
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
@@ -173,6 +176,7 @@ class Studio:
                 "order": len(data["bots"]),
                 "memory": [],
                 "home": "agents/" + bot_id,
+                "skills": [],
             }
             data["bots"].append(bot)
             self._write(data)
@@ -340,6 +344,18 @@ class Studio:
             self._write(data)
             return dict(bot, spending=self._spend_info(bot))
 
+    def set_skills(self, bot_id: str, ids) -> dict:
+        with self.lock:
+            """Choose the skills of one bot. They are sent to the model with its instructions."""
+            clean = skill_catalog.clean_ids(ids)
+            data = self._read()
+            for bot in data["bots"]:
+                if bot["id"] == bot_id:
+                    bot["skills"] = clean
+                    self._write(data)
+                    return bot
+            raise LookupError("Ce bot n'existe plus.")
+
     def bot_brief(self, chat_id: str) -> str:
         """What identifies the bot of a discussion: its name, its role, its instructions, its memory."""
         data = self._read()
@@ -356,6 +372,9 @@ class Studio:
         instructions = str(bot.get("instructions") or "").strip()
         if instructions:
             parts.append("Tes instructions :\n" + instructions)
+        skill_text = skill_catalog.prompt_block(bot.get("skills"))
+        if skill_text:
+            parts.append(skill_text)
         memory = [str(m).strip() for m in bot.get("memory") or [] if str(m).strip()]
         if memory:
             parts.append("Ce que tu dois retenir :\n" + "\n".join("- " + m for m in memory))
@@ -1551,6 +1570,9 @@ class Studio:
             instructions = str(bot.get("instructions") or "").strip()
             if instructions:
                 brief.append("Tes instructions :\n" + instructions)
+            skill_text = skill_catalog.prompt_block(bot.get("skills"))
+            if skill_text:
+                brief.append(skill_text)
             memory = [str(m).strip() for m in bot.get("memory") or [] if str(m).strip()]
             if memory:
                 brief.append("Ce que tu dois retenir :\n" + "\n".join("- " + m for m in memory))
@@ -1875,6 +1897,7 @@ class Studio:
             shown_projects.append(shown)
         return {
             "bots": bots,
+            "skill_catalog": skill_catalog.catalog(),
             "projects": shown_projects,
             "me": actor,
             "chats": light,

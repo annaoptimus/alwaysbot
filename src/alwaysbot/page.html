@@ -493,6 +493,42 @@
     #routines-box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
     .rt-head { padding-top: calc(14px + env(safe-area-inset-top)); }
   }
+  /* Skills métier : finance, comptabilité, e-commerce, dropshipping, système type Odoo. */
+  #skills { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 7; place-items: center; padding: 16px; }
+  #skills.on { display: grid; }
+  #skills-box { width: min(600px, 100%); max-height: min(92dvh, 900px); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .sk-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid #222; }
+  .sk-head h1 { font-size: 18px; flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0; }
+  .sk-head button { border: 0; background: #222; color: #eee; border-radius: 999px; width: 34px; height: 34px; flex: none; font-size: 16px; }
+  .sk-head button:hover { background: #303030; }
+  .sk-body { padding: 12px 16px 16px; overflow-y: auto; min-height: 0; display: grid; gap: 10px; align-content: start; }
+  .sk-hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.45; }
+  .sk-item { background: #1a1a1a; border: 1px solid #262626; border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .sk-item.on { border-color: #3d8f62; }
+  .sk-top { display: flex; align-items: center; gap: 10px; }
+  .sk-icon { flex: none; width: 32px; height: 32px; border-radius: 9px; background: #242424; display: grid; place-items: center; font-size: 16px; color: #ddd; }
+  .sk-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .sk-name b { font-weight: 560; overflow-wrap: anywhere; }
+  .sk-name span { color: #a6a6a6; font-size: 13px; line-height: 1.4; }
+  .sk-switch { position: relative; flex: none; width: 42px; height: 25px; border-radius: 999px; border: 0; background: #333; padding: 0; cursor: pointer; }
+  .sk-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 50%; background: #bbb; transition: left .15s; }
+  .sk-switch[aria-checked="true"] { background: #3d8f62; }
+  .sk-switch[aria-checked="true"]::after { left: 20px; background: #fff; }
+  .sk-switch:disabled { opacity: .6; cursor: default; }
+  .sk-more { justify-self: start; border: 0; background: transparent; color: #a9c9ff; padding: 0; font-size: 13px; cursor: pointer; }
+  .sk-more:hover { text-decoration: underline; }
+  .sk-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #d4d4d4; font: inherit; font-size: 13px; line-height: 1.5; background: #0f0f0f; border: 1px solid #242424; border-radius: 10px; padding: 10px 12px; }
+  .sk-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid #222; }
+  .sk-foot span { flex: 1; color: #a6a6a6; font-size: 13px; }
+  .sk-foot button { border: 0; background: #f3f3f3; color: #000; border-radius: 999px; padding: 8px 16px; font: inherit; }
+  #skills-error { margin: 0; color: #ff9b8a; font-size: 13px; }
+  #skills-error:empty { display: none; }
+  @media (max-width: 560px) {
+    #skills { padding: 0; place-items: stretch; }
+    #skills-box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
+    .sk-head { padding-top: calc(14px + env(safe-area-inset-top)); }
+    .sk-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -555,6 +591,16 @@
       <button type="button" id="routines-close" aria-label="Fermer">×</button>
     </div>
     <div class="rt-body" id="routines-body"></div>
+  </div>
+</div>
+<div id="skills">
+  <div id="skills-box" role="dialog" aria-modal="true" aria-labelledby="skills-title">
+    <div class="sk-head">
+      <h1 id="skills-title">Skills</h1>
+      <button type="button" id="skills-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="sk-body" id="skills-body"></div>
+    <div class="sk-foot"><span id="skills-count"></span><button type="button" id="skills-done">Terminé</button></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -1394,6 +1440,7 @@ function bindSide() {
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
         {label: "Instructions", run: () => openInstructions(bot.id)},
+        ...(isOwner() ? [{label: (bot.skills || []).length ? "Skills (" + bot.skills.length + ")" : "Skills", run: () => openSkills(bot.id)}] : []),
         ...(isOwner() ? [{label: "Routines", run: () => openRoutines(bot.id)}] : []),
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
@@ -3584,6 +3631,78 @@ document.getElementById("routines").onclick = (event) => { if (event.target.id =
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || document.getElementById("routines").className !== "on") return;
   if (rtScreen === "list") closeRoutines(); else rtBackToList();
+});
+// ---- Skills métier : finance, comptabilité, e-commerce, dropshipping, système type Odoo. ----
+let skillsBot = "";
+let skillsBusy = false;
+const skillsOpenText = new Set();
+function paintSkills(error) {
+  const bot = botBy(skillsBot);
+  const body = document.getElementById("skills-body");
+  if (!bot) { closeSkills(); return; }
+  document.getElementById("skills-title").textContent = "Skills de " + bot.name;
+  const active = bot.skills || [];
+  const catalog = studio.skill_catalog || [];
+  body.innerHTML = '<p class="sk-hint">Un skill actif part au modèle avec les instructions du bot, à chaque message : dans ses discussions, dans la pièce commune et dans ses routines. Tu peux en activer plusieurs.</p>' +
+    '<p id="skills-error">' + escapeHtml(error || "") + '</p>' +
+    catalog.map((skill) => {
+      const on = active.includes(skill.id);
+      const open = skillsOpenText.has(skill.id);
+      return '<div class="sk-item' + (on ? " on" : "") + '">' +
+        '<div class="sk-top"><span class="sk-icon" aria-hidden="true">' + escapeHtml(skill.icon || "•") + '</span>' +
+        '<span class="sk-name"><b>' + escapeHtml(skill.name) + '</b><span>' + escapeHtml(skill.summary || "") + '</span></span>' +
+        '<button type="button" class="sk-switch" role="switch" aria-checked="' + (on ? "true" : "false") + '" data-skill="' + escapeHtml(skill.id) + '" aria-label="' + escapeHtml(skill.name) + '"' + (skillsBusy ? " disabled" : "") + '></button></div>' +
+        '<button type="button" class="sk-more" data-skill-text="' + escapeHtml(skill.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Masquer le texte envoyé" : "Voir le texte envoyé") + '</button>' +
+        (open ? '<pre class="sk-text">' + escapeHtml(skill.text || "") + '</pre>' : "") +
+        '</div>';
+    }).join("");
+  const names = catalog.filter((skill) => active.includes(skill.id)).map((skill) => skill.name);
+  document.getElementById("skills-count").textContent = names.length ? names.length + " actif" + (names.length > 1 ? "s" : "") + " : " + names.join(", ") : "Aucun skill actif";
+  body.querySelectorAll("[data-skill]").forEach((button) => {
+    button.onclick = () => toggleSkill(button.dataset.skill);
+  });
+  body.querySelectorAll("[data-skill-text]").forEach((button) => {
+    button.onclick = () => {
+      const id = button.dataset.skillText;
+      if (skillsOpenText.has(id)) skillsOpenText.delete(id); else skillsOpenText.add(id);
+      paintSkills("");
+    };
+  });
+}
+async function toggleSkill(id) {
+  const bot = botBy(skillsBot);
+  if (!bot || skillsBusy) return;
+  const active = bot.skills || [];
+  const next = active.includes(id) ? active.filter((item) => item !== id) : active.concat([id]);
+  skillsBusy = true;
+  paintSkills("");
+  try {
+    const data = await api("/v1/bots/skills", {id: skillsBot, skills: next});
+    if (data.error) { skillsBusy = false; paintSkills(data.error); return; }
+    await load();
+    skillsBusy = false;
+    paintSkills("");
+  } catch (problem) {
+    skillsBusy = false;
+    if (problem.message !== "auth") paintSkills("L'enregistrement n'a pas marché. Réessaie.");
+  }
+}
+function openSkills(botId) {
+  skillsBot = botId;
+  skillsBusy = false;
+  skillsOpenText.clear();
+  paintSkills("");
+  document.getElementById("skills").className = "on";
+}
+function closeSkills() {
+  skillsBot = "";
+  document.getElementById("skills").className = "";
+}
+document.getElementById("skills-close").onclick = closeSkills;
+document.getElementById("skills-done").onclick = closeSkills;
+document.getElementById("skills").onclick = (event) => { if (event.target.id === "skills") closeSkills(); };
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("skills").className === "on") closeSkills();
 });
 </script>
 </body>

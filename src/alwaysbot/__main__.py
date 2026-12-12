@@ -902,6 +902,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     self._send(200, {"bot": saved})
                     return
+                if path == "/v1/bots/skills":
+                    # Skills métier : finance, comptabilité, e-commerce, dropshipping, système type Odoo.
+                    try:
+                        saved = studio.set_skills(str(body.get("id") or ""), body.get("skills"))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"bot": saved})
+                    return
                 if path == "/v1/bots/spend-limit":
                     try:
                         saved = studio.set_spend_limit(str(body.get("id") or ""), body.get("limit"))
