@@ -168,12 +168,23 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         Messages that arrive while the model is answering join the same batch:
         the reply in progress is dropped and the model is asked again with all of them.
         """
+        try:
+            _answer_queue(chat_id)
+        except Exception as exc:
+            # Escaped the handler: the generation died. That is a failure, signaled at once.
+            try:
+                studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__, kind="exception", immediate=True)
+            except Exception:
+                pass
+
+    def _answer_queue(chat_id: str) -> None:
         while True:
             if studio.chat_paused(chat_id):
                 studio.unclaim(chat_id)  # paused: the messages stay waiting until the resume
                 return
             history, texts = studio.batch(chat_id)
             if not texts:
+                studio.unclaim(chat_id)  # nothing to answer: don't leave the discussion marked busy
                 return
             brief = studio.bot_brief(chat_id)
             try:
@@ -186,10 +197,10 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 _history, latest = studio.batch(chat_id)
                 if len(latest) != len(texts):
                     continue
-                studio.fail_batch(chat_id, str(exc))
+                studio.fail_batch(chat_id, str(exc), kind="model")
                 return
             except Exception as exc:  # keep the messages, show what happened
-                studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__)
+                studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__, kind="exception")
                 return
             if studio.chat_paused(chat_id):
                 studio.unclaim(chat_id)  # paused while answering: this reply is not written
@@ -237,6 +248,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     studio.room_answer(
                         project_id, root_id, job,
                         "Pas de réponse : " + (str(exc) or exc.__class__.__name__), "", error=True,
+                        fault_kind="model" if isinstance(exc, ProviderError) else "exception",
                     )
         finally:
             # Checked under the same lock as the start, so a mention posted meanwhile is not lost.
@@ -313,7 +325,11 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 error = str(exc) or exc.__class__.__name__
                 if chat_id:
                     try:
-                        studio.post_routine(chat_id, routine_prompt(routine, reason, slot, payload), "La routine n'a pas pu répondre : " + error, error=True)
+                        studio.post_routine(
+                            chat_id, routine_prompt(routine, reason, slot, payload),
+                            "La routine n'a pas pu répondre : " + error, error=True,
+                            fault_kind="model" if isinstance(exc, ProviderError) else "exception",
+                        )
                     except Exception:
                         pass
                 return routines.finish_run(run["id"], "error", error=error, chat_id=chat_id) or run
@@ -337,6 +353,26 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
     routines.recover()
     threading.Thread(target=routine_scheduler, daemon=True).start()
+
+    def resume_repairs() -> None:
+        """A repair freed waiting messages: another turn answers them, without losing them."""
+        for item in studio.drain_restarts():
+            for chat_id in item.get("chats") or []:
+                kick(chat_id)
+            for project_id, root_id in item.get("rooms") or []:
+                kick_room(project_id, [root_id])
+
+    def watch_bots() -> None:
+        """Notice a stuck or inconsistent bot, then let a healthy bot restart it. A pause is not a failure."""
+        while True:
+            time.sleep(10)
+            try:
+                studio.diagnose()
+                resume_repairs()
+            except Exception:
+                pass
+
+    threading.Thread(target=watch_bots, daemon=True).start()
 
     def offline_now(body: dict) -> bool:
         return bool(body.get("offline")) or not offline.state()["online"]
@@ -432,6 +468,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             "/v1/rooms", "/v1/rooms/read",
             # Managers invite; the studio refuses a collaborator.
             "/v1/projects/invite",
+            # A manager may restart a down bot. The studio refuses a collaborator.
+            "/v1/bots/restart",
         )
 
         def _guest_blocked(self, path: str, allowed: tuple) -> bool:
@@ -975,6 +1013,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     run = run_routine(routine_id, "manual")
                     self._send(200, {"run": run, "routine": routines.get(routine_id), "history": routines.history(routine_id)})
+                    return
+                if path == "/v1/bots/restart":
+                    try:
+                        restarted = studio.restart(str(body.get("id") or ""), me)
+                    except PermissionError as exc:
+                        self._send(403, {"error": str(exc)})
+                        return
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    if restarted.get("ok"):
+                        for waiting_chat in restarted.get("chats") or []:
+                            kick(waiting_chat)
+                        for project_id, root_id in restarted.get("rooms") or []:
+                            kick_room(project_id, [root_id])
+                    self._send(200 if restarted.get("ok") else 409, restarted)
                     return
                 if path == "/v1/bots/pause":
                     paused = bool(body.get("paused"))

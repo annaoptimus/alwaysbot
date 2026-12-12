@@ -129,6 +129,34 @@
   .bubble.reply-error { color: #ff9b8a; font-size: 14px; }
   .queue-mark { color: #9a9a9a; font-size: 12px; white-space: nowrap; }
   .pause-mark { color: #f5c542; font-size: 12px; white-space: nowrap; flex: none; }
+  .down-mark { flex: none; font-size: 11.5px; line-height: 1; color: #ffb4a8; background: #2a1412; border: 1px solid #6a2e28; border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+  button.down-mark { font: inherit; font-size: 11.5px; cursor: pointer; }
+  button.down-mark:hover, button.down-mark:focus-visible { background: #3a1c18; outline: none; }
+  #fault-banner { display: none; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #2a1412; border: 1px solid #6a2e28; color: #ffd0c8; font-size: 14px; line-height: 1.45; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #fault-banner.on { display: flex; }
+  #fault-banner .fault-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+  #fault-banner button { border: 0; border-radius: 999px; padding: 6px 12px; background: rgba(255,255,255,.1); color: inherit; font-size: 13px; min-height: 32px; }
+  #fault-banner button:hover { background: rgba(255,255,255,.18); }
+  #fault { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #fault.on { display: grid; }
+  #fault .box { width: min(460px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; align-content: start; max-height: calc(100dvh - 32px); overflow: auto; }
+  #fault h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+  #fault .reason { margin: 0; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+  #fault .since { margin: 0; color: #c9a9a2; font-size: 13.5px; line-height: 1.4; }
+  #fault .repairs { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  #fault .repairs li { background: #0f0f0f; border: 1px solid #2a2a2a; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  #fault .repairs li.bad { border-color: #6a2e28; color: #ffd0c8; }
+  #fault .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  #fault .actions button { border: 0; border-radius: 999px; padding: 8px 14px; background: #222; color: #eee; min-height: 36px; }
+  #fault .actions button.primary { background: #f3f3f3; color: #111; }
+  #fault .actions button:disabled { opacity: .55; }
+  @media (max-width: 560px) {
+    #fault { padding: 0; }
+    #fault .box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+    #fault .actions { margin-top: auto; }
+    #fault-banner button, #fault .actions button, button.down-mark { min-height: 40px; }
+    .down-mark { font-size: 12px; }
+  }
   /* Pause d'urgence : le bot ne répond plus, ses messages sont gardés jusqu'à la reprise. */
   #pause-banner { display: none; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #2a2110; border: 1px solid #5a4520; color: #f5d99a; font-size: 14px; line-height: 1.4; gap: 8px; align-items: center; flex-wrap: wrap; }
   #pause-banner.on { display: flex; }
@@ -627,6 +655,7 @@
     </header>
     <div id="spend-banner" role="status" aria-live="polite"></div>
     <div id="pause-banner" role="status" aria-live="polite"></div>
+    <div id="fault-banner" role="status" aria-live="polite"></div>
     <div id="net-state" role="status" aria-live="polite"><span class="dot-off" aria-hidden="true"></span><span id="net-text"></span></div>
     <div id="offline-banner" role="status" aria-live="polite"></div>
     <div id="hits">
@@ -712,6 +741,18 @@
       <button class="primary" id="instr-save" type="submit">Enregistrer</button>
     </div>
   </form>
+</div>
+<div id="fault">
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="fault-title">
+    <h1 id="fault-title">Panne</h1>
+    <p class="reason" id="fault-reason"></p>
+    <p class="since" id="fault-since"></p>
+    <ul class="repairs" id="fault-repairs"></ul>
+    <div class="actions">
+      <button type="button" id="fault-close">Fermer</button>
+      <button class="primary" type="button" id="fault-restart">Relancer</button>
+    </div>
+  </div>
 </div>
 <div id="spend">
   <form id="spend-form">
@@ -828,13 +869,109 @@ function paintPauseBanner() {
   const banner = document.getElementById("pause-banner");
   const botId = currentBotId();
   const bot = botId ? botBy(botId) : null;
-  if (!bot || !bot.paused) { banner.className = ""; banner.innerHTML = ""; return; }
-  banner.className = "on";
-  banner.innerHTML = '<span aria-hidden="true">⏸</span><span class="pause-text">Ce bot est en pause. Tes messages sont gardés et seront traités à la reprise.</span>' +
-    (isOwner() ? '<button type="button" data-resume="' + bot.id + '">Reprendre</button>' : "");
-  const button = banner.querySelector("[data-resume]");
-  if (button) button.onclick = async () => { button.disabled = true; try { await setPaused(bot, false); } finally { button.disabled = false; } };
+  if (!bot || !bot.paused) { banner.className = ""; banner.innerHTML = ""; }
+  else {
+    banner.className = "on";
+    banner.innerHTML = '<span aria-hidden="true">⏸</span><span class="pause-text">Ce bot est en pause. Tes messages sont gardés et seront traités à la reprise.</span>' +
+      (isOwner() ? '<button type="button" data-resume="' + bot.id + '">Reprendre</button>' : "");
+    const button = banner.querySelector("[data-resume]");
+    if (button) button.onclick = async () => { button.disabled = true; try { await setPaused(bot, false); } finally { button.disabled = false; } };
+  }
+  paintFaultBanner();
 }
+function downMark(bot, clickable) {
+  if (!bot || !bot.fault || bot.paused || bot.hidden) return "";
+  const title = escapeHtml(bot.fault.reason || "En panne");
+  if (clickable) return '<button class="down-mark" type="button" data-fault="' + bot.id + '" title="' + title + '" aria-label="En panne : ' + title + '">En panne</button>';
+  return '<span class="down-mark" title="' + title + '">En panne</span>';
+}
+function sinceWhen(unix) {
+  const date = new Date(Number(unix) * 1000);
+  if (!unix || Number.isNaN(date.getTime())) return "";
+  const time = date.toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit"});
+  const same = date.toDateString() === new Date().toDateString();
+  const day = same ? "aujourd'hui" : date.toLocaleDateString("fr-BE", {day: "numeric", month: "short"});
+  const ago = Math.max(0, Math.round(Date.now() / 1000 - Number(unix)));
+  let rel = "à l'instant";
+  if (ago >= 86400) rel = "il y a " + Math.floor(ago / 86400) + " j";
+  else if (ago >= 3600) rel = "il y a " + Math.floor(ago / 3600) + " h";
+  else if (ago >= 60) rel = "il y a " + Math.floor(ago / 60) + " min";
+  else if (ago >= 10) rel = "il y a " + ago + " s";
+  return day + " à " + time + " (" + rel + ")";
+}
+let faultBot = "";
+function closeFault() {
+  faultBot = "";
+  document.getElementById("fault").className = "";
+}
+function paintFault() {
+  const bot = faultBot ? botBy(faultBot) : null;
+  const box = document.getElementById("fault");
+  if (!bot) { closeFault(); return; }
+  document.getElementById("fault-title").textContent = bot.name;
+  const reason = document.getElementById("fault-reason");
+  const since = document.getElementById("fault-since");
+  const fault = bot.fault;
+  if (fault) {
+    reason.textContent = fault.reason || "Ce bot est en panne.";
+    since.textContent = fault.since ? "Depuis " + sinceWhen(fault.since) + "." : "";
+  } else {
+    reason.textContent = "Ce bot n'est plus en panne.";
+    since.textContent = "";
+  }
+  const repairs = bot.repairs || (fault && fault.repairs) || [];
+  const list = document.getElementById("fault-repairs");
+  list.innerHTML = repairs.length ? repairs.map((item) => '<li class="' + (item.ok ? "" : "bad") + '">' + escapeHtml(item.note || (item.ok ? "Relance réussie" : "Relance échouée")) + (item.at ? " · " + escapeHtml(sinceWhen(item.at)) : "") + '</li>').join("") : (fault ? "<li>Personne ne l'a encore relancé.</li>" : "");
+  const restart = document.getElementById("fault-restart");
+  restart.hidden = !bot.can_restart;
+  restart.disabled = false;
+  box.className = "on";
+}
+function openFault(botId) {
+  faultBot = botId;
+  paintFault();
+}
+async function restartBot(bot) {
+  if (!bot) return;
+  try {
+    const result = await api("/v1/bots/restart", {id: bot.id});
+    if (result.error && !result.ok) { toast(result.error); await load(); if (faultBot) paintFault(); return; }
+    await load();
+    toast(result.ok ? ("« " + bot.name + " » a été relancé par " + (result.by || "le service")) : (result.error || "La relance n'a pas marché"));
+    if (faultBot) paintFault();
+    paintFaultBanner();
+  } catch (problem) {
+    if (problem.message !== "auth") toast("La relance n'a pas marché.");
+  }
+}
+function paintFaultBanner() {
+  const banner = document.getElementById("fault-banner");
+  if (!banner) return;
+  const botId = currentBotId();
+  const bot = botId ? botBy(botId) : null;
+  if (!bot || !bot.fault || bot.paused) { banner.className = ""; banner.innerHTML = ""; return; }
+  const since = bot.fault.since ? " Depuis " + sinceWhen(bot.fault.since) + "." : "";
+  banner.className = "on";
+  banner.innerHTML = '<span aria-hidden="true">●</span><span class="fault-text">' + escapeHtml(bot.fault.reason || "Ce bot est en panne.") + escapeHtml(since) + '</span>' +
+    '<button type="button" data-fault-open="' + bot.id + '">Détail</button>' +
+    (bot.can_restart ? '<button type="button" data-fault-restart="' + bot.id + '">Relancer</button>' : "");
+  const open = banner.querySelector("[data-fault-open]");
+  if (open) open.onclick = () => openFault(bot.id);
+  const restart = banner.querySelector("[data-fault-restart]");
+  if (restart) restart.onclick = async () => { restart.disabled = true; try { await restartBot(bot); } finally { restart.disabled = false; } };
+}
+document.getElementById("fault-close").onclick = closeFault;
+document.getElementById("fault").onclick = (event) => { if (event.target.id === "fault") closeFault(); };
+document.getElementById("fault-restart").onclick = async () => {
+  const bot = botBy(faultBot);
+  const button = document.getElementById("fault-restart");
+  if (!bot) return;
+  button.disabled = true;
+  try { await restartBot(bot); } finally { button.disabled = false; }
+};
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("fault").className === "on") closeFault();
+});
 function letter(name) { return (name || "?").trim().slice(0, 1).toUpperCase(); }
 function avatar(name, paint, icon) {
   return '<span class="avatar" style="background:' + paint + '">' + (icon || letter(name)) + '</span>';
@@ -1423,6 +1560,7 @@ function paintSide() {
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (studio.chats.some((chat) => chat.bot_id === bot.id && chat.pending && chat.queue !== "error") ? '<span class="queue-mark" title="En attente de réponse">…</span>' : '') +
       (bot.paused ? PAUSE_MARK : '') +
+      downMark(bot, true) +
       (unread ? '<span class="dot"></span>' : '') +
       spendMark(bot) +
       '<button class="pin' + (bot.pinned ? " on" : "") + '" data-pin="' + bot.id + '" type="button" title="' + (bot.pinned ? "Retirer l'épingle" : "Épingler") + '" aria-label="' + (bot.pinned ? "Retirer l'épingle de " : "Épingler ") + escapeHtml(bot.name) + '" aria-pressed="' + (bot.pinned ? "true" : "false") + '">' + PIN_ICON + '</button></div>';
@@ -1443,7 +1581,7 @@ function paintSide() {
     (listFilter && !projects.length && !chats.length ? '<div class="none">Rien avec ce filtre.</div>' : '') +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot && bot.paused ? " " + PAUSE_MARK : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot && bot.paused ? " " + PAUSE_MARK : "") + (bot && bot.fault ? " " + downMark(bot, false) : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -1456,7 +1594,7 @@ function paintResults(raw) {
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(full.name, full.color || "#444", full.icon) +
       '<span class="lines"><span class="name">' + highlight(full.name, raw) + '</span>' +
       (full.role && fold(full.role).includes(fold(raw)) && !fold(full.name).includes(fold(raw)) ? '<span class="meta">' + highlight(full.role, raw) + '</span>' : '') +
-      '</span></div>';
+      '</span>' + downMark(full, true) + '</div>';
   };
   const chatRow = (chat) => {
     const bot = botBy(chat.bot_id);
@@ -1500,7 +1638,10 @@ function bindSide() {
     });
   });
   bind("#new-project", "onclick", () => () => openCreate("project"));
-  document.querySelectorAll("[data-bot]").forEach((row) => { row.onclick = (event) => { if (event.target.dataset.pin) return; openBot(row.dataset.bot); }; });
+  document.querySelectorAll("[data-fault]").forEach((button) => {
+    button.onclick = (event) => { event.stopPropagation(); openFault(button.dataset.fault); };
+  });
+  document.querySelectorAll("[data-bot]").forEach((row) => { row.onclick = (event) => { if (event.target.dataset.pin || event.target.closest("[data-fault]")) return; openBot(row.dataset.bot); }; });
   document.querySelectorAll("[data-pin]").forEach((button) => {
     button.onclick = async (event) => {
       event.stopPropagation();
@@ -1527,6 +1668,8 @@ function bindSide() {
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: () => openMemory(bot.id)},
         {label: "Dossier de l'agent", run: () => openLinux(bot.id)},
+        ...(bot.fault ? [{label: "Voir la panne", run: () => openFault(bot.id)}] : []),
+        ...(bot.can_restart ? [{label: "Relancer", run: () => restartBot(bot)}] : []),
         ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
         {label: "Cacher", run: () => setHidden(bot, true)}
       ]);
@@ -1977,6 +2120,7 @@ function chatRowHtml(chat) {
     '<span class="grow">' + pinHtml(chat) + starHtml(chat) + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") +
     (meta ? '<br><span class="muted chat-bot">' + escapeHtml(meta) + '</span>' : '') + '</span>' +
     (isPausedBot(chat.bot_id) ? PAUSE_MARK : '') +
+    downMark(botBy(chat.bot_id), false) +
     (here ? '<span class="muted">ouverte</span>' : '') + '</button>';
 }
 function bindChatRows() {
@@ -2951,7 +3095,8 @@ document.getElementById("notif-btn").onclick = async () => {
 };
 function openFromNotification(kind, id) {
   try { window.focus(); } catch (e) {}
-  if (kind === "room" && id) openRoom(id);
+  if (kind === "fault" && id) openFault(id);
+  else if (kind === "room" && id) openRoom(id);
   else if (kind === "chat" && id) openChat(id);
 }
 if ("serviceWorker" in navigator) {
@@ -2961,8 +3106,8 @@ if ("serviceWorker" in navigator) {
   });
 }
 async function showReplyNotification(reply) {
-  const kind = reply.kind === "room" ? "room" : "chat";
-  const id = kind === "room" ? reply.project_id : reply.chat_id;
+  const kind = reply.kind === "room" ? "room" : reply.kind === "fault" ? "fault" : "chat";
+  const id = kind === "room" ? reply.project_id : kind === "fault" ? reply.bot_id : reply.chat_id;
   const options = {
     body: reply.text || "",
     tag: "alwaysbot-" + kind + "-" + id,
@@ -2994,6 +3139,7 @@ function closeAlertsFor(kind, id) {
 }
 function lookingAtReply(reply) {
   if (!pageLookedAt()) return false;
+  if (reply.kind === "fault") return faultBot === reply.bot_id && document.getElementById("fault").className === "on";
   if (reply.kind === "room") return view.kind === "room" && view.id === reply.project_id;
   return view.kind === "chat" && current && current.id === reply.chat_id;
 }
@@ -3022,6 +3168,7 @@ async function handleRepliesNow(data, first) {
   }
   // A reply read on screen while looking at it is not left as unread.
   for (const reply of readLater) {
+    if (reply.kind === "fault") continue;
     if (reply.kind === "room") await api("/v1/rooms/read", {project: reply.project_id});
     else if (reply.kind !== "room") await api("/v1/chats/read", {id: reply.chat_id});
   }
@@ -3058,6 +3205,7 @@ async function pollStudio() {
     paintSide();
     paintSpendBanner();
     paintPauseBanner();
+    if (faultBot && document.getElementById("fault").className === "on") paintFault();
     if (spendingBot && document.activeElement !== document.getElementById("spend-limit")) paintSpendDialog();
     await handleReplies(data, false);
     paintBadge();
@@ -3339,6 +3487,7 @@ async function load() {
   paintSide();
   paintSpendBanner();
   paintPauseBanner();
+  if (faultBot && document.getElementById("fault").className === "on") paintFault();
   await handleReplies(studio, !notifyStarted);
   notifyStarted = true;
   paintBadge();

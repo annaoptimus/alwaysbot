@@ -12,6 +12,22 @@ import unicodedata
 from pathlib import Path
 
 from alwaysbot import skills as skill_catalog
+from alwaysbot.diagnosis import (
+    GAVE_UP,
+    INCONSISTENT_AFTER,
+    MAX_RESTARTS,
+    REASONS,
+    TOOL_LIMIT,
+    heal,
+    load_health,
+    mark_down,
+    note_failure,
+    public_fault,
+    public_repairs,
+    remember_repair,
+    resolve_stuck_after,
+    trailing_tool_failures,
+)
 from alwaysbot.memory import KINDS, Memory, text_key
 
 COLORS = ["#7c5cff", "#3dd68c", "#5aa7ff", "#f5c542", "#ff8a3d", "#f25c8a", "#e85d4c", "#d0d0d0"]
@@ -99,6 +115,8 @@ class Studio:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        # Restarts a healthy bot just performed, waiting to be resumed (chats and room threads).
+        self._restarts: list[dict] = []
         if not self.path.exists():
             self._write({"seq": 0, "bots": [], "projects": [], "chats": []})
             for name, role, color in SEED:
@@ -444,6 +462,7 @@ class Studio:
             for chat in data["chats"]:
                 if chat["id"] == chat_id and chat.get("queue") == "busy":
                     chat["queue"] = ""
+                    chat.pop("queue_since", None)
                     self._write(data)
                     return
 
@@ -1142,6 +1161,7 @@ class Studio:
     def _public(chat: dict) -> dict:
         out = dict(chat)
         out.pop("queue_error", None)
+        out.pop("queue_since", None)
         out["messages"] = [dict(m) for m in chat.get("messages", [])]
         out["queue"] = {
             "state": chat.get("queue") or "",
@@ -1187,6 +1207,7 @@ class Studio:
                     if not self._count_pending(chat):
                         return False
                     chat["queue"] = "busy"
+                    chat["queue_since"] = time.time()
                     self._write(data)
                     return True
             return False
@@ -1218,6 +1239,7 @@ class Studio:
                     # The bot was paused while the model was answering: the reply is dropped, the messages stay waiting.
                     if chat.get("queue") == "busy":
                         chat["queue"] = ""
+                        chat.pop("queue_since", None)
                         self._write(data)
                     return False
                 if len(pending) != count:
@@ -1234,6 +1256,7 @@ class Studio:
                 chat["unread"] = True
                 chat["queue"] = ""
                 chat["queue_error"] = ""
+                chat.pop("queue_since", None)
                 self._notice(data, {
                     "kind": "chat",
                     "title": chat["title"] or "AlwaysBot",
@@ -1241,23 +1264,36 @@ class Studio:
                     "chat_id": chat_id,
                     "unread": True,
                 })
+                bot = next((item for item in data["bots"] if item["id"] == chat.get("bot_id")), None)
+                if bot is not None:
+                    self._after_success(data, bot, steps, time.time())
                 self._write(data)
                 return True
             return True
 
-    def fail_batch(self, chat_id: str, error: str) -> None:
-        """The model could not answer. The waiting messages stay, shown with the error."""
+    def fail_batch(self, chat_id: str, error: str, kind: str = "model", immediate: bool = False) -> None:
+        """The model could not answer. The waiting messages stay, shown with the error.
+
+        Repeated failures of the same kind mark the bot down. A paused bot is not a failure.
+        """
         with self.lock:
             data = self._read()
             for chat in data["chats"]:
-                if chat["id"] == chat_id:
-                    if any(bot["id"] == chat.get("bot_id") and bot.get("paused") for bot in data["bots"]):
-                        # Paused meanwhile: no error shown, the messages simply wait for the resume.
-                        if chat.get("queue") == "busy":
-                            chat["queue"] = ""
-                        continue
-                    chat["queue"] = "error"
-                    chat["queue_error"] = error
+                if chat["id"] != chat_id:
+                    continue
+                bot = next((item for item in data["bots"] if item["id"] == chat.get("bot_id")), None)
+                if bot is not None and bot.get("paused"):
+                    # Paused meanwhile: no error shown, the messages simply wait for the resume.
+                    if chat.get("queue") == "busy":
+                        chat["queue"] = ""
+                        chat.pop("queue_since", None)
+                    break
+                chat["queue"] = "error"
+                chat["queue_error"] = error
+                chat.pop("queue_since", None)
+                if bot is not None:
+                    self._after_failure(data, bot, kind, immediate, time.time())
+                break
             self._write(data)
 
     def release_stale(self) -> list[str]:
@@ -1269,6 +1305,7 @@ class Studio:
             for chat in data["chats"]:
                 if chat.get("queue") == "busy":
                     chat["queue"] = ""
+                    chat.pop("queue_since", None)
                     changed = True
                 if chat.get("queue") != "error" and self._count_pending(chat):
                     waiting.append(chat["id"])
@@ -1284,6 +1321,354 @@ class Studio:
                 if pending or chat.get("queue"):
                     states[chat["id"]] = {"state": chat.get("queue") or "", "pending": pending}
             return states
+
+    # ---- Diagnostic : un bot en panne est signalé, un autre peut le relancer ----
+
+    def _bot(self, data: dict, bot_id: str) -> dict | None:
+        return next((bot for bot in data["bots"] if bot["id"] == bot_id), None)
+
+    def _eligible(self, bot: dict | None) -> bool:
+        """A paused or hidden bot is not a failure, and is not repaired as one."""
+        return bool(bot) and not bot.get("paused") and not bot.get("hidden")
+
+    def _person_name(self, data: dict, actor: str) -> str:
+        actor = self.identity(actor)
+        if actor == OWNER:
+            return "le propriétaire"
+        for project in data.get("projects") or []:
+            member = self._member(project, actor)
+            if member and member.get("name"):
+                return str(member["name"])
+        return "un manager"
+
+    def can_repair(self, actor: str) -> bool:
+        """The owner, and a manager of a project, can restart a bot. A collaborator cannot."""
+        actor = self.identity(actor)
+        if actor == OWNER:
+            return True
+        data = self._read()
+        for project in data.get("projects") or []:
+            if project_role(self._member(project, actor)) in ("owner", MANAGER):
+                return True
+        return False
+
+    def _signal(self, data: dict, bot: dict, health: dict) -> None:
+        self._notice(data, {
+            "kind": "fault",
+            "bot_id": bot["id"],
+            "title": (bot.get("name") or "Un bot") + " est en panne",
+            "text": str(health.get("reason") or ""),
+            "unread": True,
+        })
+
+    def _after_failure(self, data: dict, bot: dict, kind: str, immediate: bool, now: float) -> None:
+        """Count a failure already held in `data`. Does not read or write the file."""
+        if not self._eligible(bot):
+            return
+        health = load_health(bot.get("health"))
+        if note_failure(health, kind, now, immediate=immediate):
+            self._signal(data, bot, health)
+        bot["health"] = health
+
+    def _after_success(self, data: dict, bot: dict, steps, now: float) -> None:
+        """A reply finished. Tool errors in a row can still mark the bot down; a real answer clears the incident."""
+        if not self._eligible(bot):
+            return
+        health = load_health(bot.get("health"))
+        failed = trailing_tool_failures(steps)
+        if steps:
+            health["tool_streak"] = failed
+        if failed >= TOOL_LIMIT:
+            if mark_down(health, "tools", now):
+                self._signal(data, bot, health)
+            bot["health"] = health
+            return
+        # One chat still busy for too long stays a stuck bot. An answer clears the other failures.
+        if health.get("down") and health.get("kind") in ("stuck", "inconsistent") and self._any_busy(data, bot["id"]):
+            health["streak"] = 0
+            bot["health"] = health
+            return
+        heal(health)
+        bot["health"] = health
+
+    def _any_busy(self, data: dict, bot_id: str) -> bool:
+        for chat in data["chats"]:
+            if chat.get("bot_id") == bot_id and chat.get("queue") == "busy":
+                return True
+        for room in (data.get("rooms") or {}).values():
+            for root in room.get("messages") or []:
+                if any(job.get("bot_id") == bot_id and job.get("busy") for job in root.get("waiting") or []):
+                    return True
+        return False
+
+    def _release_bot(self, data: dict, bot_id: str) -> None:
+        """Free a stuck generation and clear the error flag. Messages, memory and instructions stay."""
+        for chat in data["chats"]:
+            if chat.get("bot_id") != bot_id:
+                continue
+            if chat.get("queue") in ("busy", "error"):
+                chat["queue"] = ""
+                chat["queue_error"] = ""
+            chat.pop("queue_since", None)
+        for room in (data.get("rooms") or {}).values():
+            for root in room.get("messages") or []:
+                for job in root.get("waiting") or []:
+                    if job.get("bot_id") == bot_id and job.get("busy"):
+                        job["busy"] = False
+                        job.pop("busy_since", None)
+
+    def _wake_for(self, data: dict, bot_id: str) -> tuple[list[str], list[tuple[str, str]]]:
+        chats = [
+            chat["id"] for chat in data["chats"]
+            if chat.get("bot_id") == bot_id and chat.get("queue") != "busy" and self._count_pending(chat)
+        ]
+        rooms = []
+        for project_id, room in (data.get("rooms") or {}).items():
+            for root in room.get("messages") or []:
+                if any(job.get("bot_id") == bot_id and not job.get("busy") for job in root.get("waiting") or []):
+                    rooms.append((project_id, root["id"]))
+        return chats, rooms
+
+    def _healthy_peer(self, data: dict, bot_id: str) -> dict | None:
+        """Another bot that is not paused, hidden or down. The down bot does not restart itself."""
+        peers = []
+        for other in data["bots"]:
+            if other["id"] == bot_id or not self._eligible(other):
+                continue
+            if load_health(other.get("health")).get("down"):
+                continue
+            peers.append(other)
+        if not peers:
+            return None
+        peers.sort(key=lambda bot: (bot.get("order", 0), bot["id"]))
+        return peers[0]
+
+    def _maybe_auto_repair(self, data: dict, bot: dict, now: float) -> bool:
+        """A healthy bot restarts this one, up to MAX_RESTARTS times for the same incident."""
+        if not self._eligible(bot):
+            return False
+        health = load_health(bot.get("health"))
+        if not health.get("down"):
+            return False
+        if health.get("gave_up") or int(health.get("attempts") or 0) >= MAX_RESTARTS:
+            if not health.get("gave_up"):
+                health["gave_up"] = True
+                kind = health.get("kind") if health.get("kind") in REASONS else "model"
+                health["reason"] = REASONS[kind] + " " + GAVE_UP
+                bot["health"] = health
+                return True
+            return False
+        peer = self._healthy_peer(data, bot["id"])
+        if peer is None:
+            return False
+        self._release_bot(data, bot["id"])
+        health["attempts"] = int(health.get("attempts") or 0) + 1
+        health["down"] = False
+        health["streak"] = 0
+        health["tool_streak"] = 0
+        health["kind"] = ""
+        health["reason"] = ""
+        remember_repair(health, {
+            "by": peer["name"],
+            "by_id": peer["id"],
+            "at": int(now),
+            "ok": True,
+            "note": "Relance automatique par " + peer["name"] + ". Ça a marché.",
+            "actor": "",
+        })
+        bot["health"] = health
+        chats, rooms = self._wake_for(data, bot["id"])
+        self._restarts.append({"bot_id": bot["id"], "chats": chats, "rooms": rooms})
+        return True
+
+    def note_failure(self, bot_id: str, kind: str = "model", immediate: bool = False, now: float | None = None) -> None:
+        """Record one failure of a bot. Paused and hidden bots are ignored."""
+        now = time.time() if now is None else now
+        with self.lock:
+            data = self._read()
+            bot = self._bot(data, bot_id)
+            if bot is None:
+                return
+            self._after_failure(data, bot, kind, immediate, now)
+            self._write(data)
+
+    def note_success(self, bot_id: str, steps=None, now: float | None = None) -> None:
+        """A reply finished. Repeated tool errors can still mark the bot down."""
+        now = time.time() if now is None else now
+        with self.lock:
+            data = self._read()
+            bot = self._bot(data, bot_id)
+            if bot is None:
+                return
+            self._after_success(data, bot, steps, now)
+            self._write(data)
+
+    def note_tools(self, bot_id: str, steps, now: float | None = None) -> None:
+        """The tools of one reply. Three failures in a row, with no success in between, mark the bot down."""
+        self.note_success(bot_id, steps, now)
+
+    def _scan_bot(self, data: dict, bot: dict, now: float, stuck_after: float) -> tuple[str, bool]:
+        """Return a stuck or inconsistent kind, and whether a timestamp was written."""
+        dirty = False
+        inconsistent = False
+        stuck = False
+        grace = min(float(stuck_after), INCONSISTENT_AFTER)
+        for chat in data["chats"]:
+            if chat.get("bot_id") != bot["id"] or chat.get("queue") != "busy":
+                continue
+            since = chat.get("queue_since")
+            if not since:
+                chat["queue_since"] = now
+                since = now
+                dirty = True
+            age = now - float(since)
+            if not self._count_pending(chat):
+                if age >= grace:
+                    inconsistent = True
+            elif age >= stuck_after:
+                stuck = True
+        for room in (data.get("rooms") or {}).values():
+            for root in room.get("messages") or []:
+                for job in root.get("waiting") or []:
+                    if job.get("bot_id") != bot["id"] or not job.get("busy"):
+                        continue
+                    since = job.get("busy_since")
+                    if not since:
+                        job["busy_since"] = now
+                        dirty = True
+                        continue
+                    if now - float(since) >= stuck_after:
+                        stuck = True
+        if inconsistent:
+            return "inconsistent", True
+        if stuck:
+            return "stuck", True
+        return "", dirty
+
+    def diagnose(self, now: float | None = None, stuck_after: float | None = None, repair: bool = True) -> None:
+        """Find stuck or inconsistent bots, then let a healthy bot restart whoever is down."""
+        now = time.time() if now is None else now
+        stuck_after = resolve_stuck_after(stuck_after)
+        with self.lock:
+            data = self._read()
+            changed = False
+            # Repair only a bot that was already down. One just found stays visible until the next pass.
+            already_down = {
+                bot["id"] for bot in data["bots"]
+                if self._eligible(bot) and load_health(bot.get("health")).get("down")
+            }
+            for bot in data["bots"]:
+                if not self._eligible(bot):
+                    continue
+                kind, dirty = self._scan_bot(data, bot, now, stuck_after)
+                changed = changed or dirty
+                if not kind:
+                    continue
+                health = load_health(bot.get("health"))
+                if mark_down(health, kind, now):
+                    self._signal(data, bot, health)
+                bot["health"] = health
+                changed = True
+            if repair:
+                for bot in data["bots"]:
+                    if bot["id"] in already_down and self._maybe_auto_repair(data, bot, now):
+                        changed = True
+            if changed:
+                self._write(data)
+
+    def drain_restarts(self) -> list[dict]:
+        """Chats and room threads a repair just freed, so they can be answered again."""
+        with self.lock:
+            items = self._restarts
+            self._restarts = []
+            return items
+
+    def fault_of(self, bot_id: str, now: float | None = None) -> dict | None:
+        """The failure shown for this bot, or None when it is healthy, paused or hidden."""
+        with self.lock:
+            bot = self._bot(self._read(), bot_id)
+            if not self._eligible(bot):
+                return None
+            return public_fault(load_health(bot.get("health")))
+
+    def bot_health(self, bot_id: str) -> dict:
+        with self.lock:
+            bot = self._bot(self._read(), bot_id)
+            return load_health(bot.get("health") if bot else None)
+
+    def restart(self, bot_id: str, actor: str, now: float | None = None) -> dict:
+        """A person restarts a down bot, through another healthy bot or through the service.
+
+        Discussions, memory and instructions stay. The result says who did it and whether it worked.
+        """
+        if not self.can_repair(actor):
+            raise PermissionError("Seul le propriétaire ou un manager peut relancer un bot.")
+        now = time.time() if now is None else now
+        with self.lock:
+            data = self._read()
+            bot = self._bot(data, bot_id)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            if bot.get("paused"):
+                return {"ok": False, "error": "Ce bot est en pause d'urgence, pas en panne.", "by": "", "fault": None}
+            if bot.get("hidden"):
+                return {"ok": False, "error": "Ce bot est caché, pas en panne.", "by": "", "fault": None}
+            health = load_health(bot.get("health"))
+            blocked = self._any_busy(data, bot_id) or any(
+                chat.get("bot_id") == bot_id and chat.get("queue") == "error" for chat in data["chats"]
+            )
+            if not health.get("down") and not blocked:
+                return {"ok": False, "error": "Ce bot n'est pas en panne.", "by": "", "fault": None}
+            peer = self._healthy_peer(data, bot_id)
+            by = peer["name"] if peer else "le service"
+            by_id = peer["id"] if peer else ""
+            who = self._person_name(data, actor)
+            self._release_bot(data, bot_id)
+            still = self._any_busy(data, bot_id) or any(
+                chat.get("bot_id") == bot_id and chat.get("queue") == "error" for chat in data["chats"]
+            )
+            ok = not still
+            note = (
+                "Relancé par " + by + ", à la demande de " + who + ". " + ("Ça a marché." if ok else "Ça n'a pas marché.")
+            )
+            remember_repair(health, {
+                "by": by,
+                "by_id": by_id,
+                "at": int(now),
+                "ok": ok,
+                "note": note,
+                "actor": self.identity(actor),
+            })
+            if ok:
+                # A person asking closes the incident. The next failure, if any, starts a new one.
+                repairs = list(health.get("repairs") or [])
+                heal(health)
+                health["repairs"] = repairs[-8:]
+            else:
+                health["down"] = True
+                health["attempts"] = int(health.get("attempts") or 0) + 1
+                if health["attempts"] >= MAX_RESTARTS:
+                    health["gave_up"] = True
+                kind = health.get("kind") if health.get("kind") in REASONS else "model"
+                health["kind"] = kind
+                if not health.get("since"):
+                    health["since"] = int(now)
+                health["reason"] = REASONS[kind] + (" " + GAVE_UP if health.get("gave_up") else "")
+                if not health.get("reason").strip():
+                    health["reason"] = "La relance n'a pas marché. Le bot est toujours en panne."
+            bot["health"] = health
+            self._write(data)
+            chats, rooms = self._wake_for(data, bot_id) if ok else ([], [])
+            fault = None if ok or not self._eligible(bot) else public_fault(health)
+            return {
+                "ok": ok,
+                "by": by,
+                "error": "" if ok else note,
+                "fault": fault,
+                "chats": chats,
+                "rooms": rooms,
+                "note": note,
+            }
 
     # ---- Brouillon avant envoi, ou envoi direct, au choix ----------------
 
@@ -1679,6 +2064,7 @@ class Studio:
                     waiting.remove(job)
                     continue
                 job["busy"] = True
+                job["busy_since"] = time.time()
                 self._write(data)
                 claimed = {"bot_id": job["bot_id"], "ask": ask_id, "root": root_id}
                 if job.get("from"):
@@ -1762,7 +2148,7 @@ class Studio:
             return "\n\n".join(brief), history, "Fil à répondre :\n" + question
 
     def room_answer(self, project_id: str, root_id: str, job: dict, text: str, model: str = "", error: bool = False,
-                    steps=None) -> None:
+                    steps=None, fault_kind: str = "model") -> None:
         with self.lock:
             data = self._read()
             room = (data.get("rooms") or {}).get(project_id)
@@ -1831,6 +2217,11 @@ class Studio:
                 w for w in root.get("waiting") or []
                 if not (w.get("bot_id") == job["bot_id"] and (w.get("ask") or root_id) == job.get("ask"))
             ]
+            if bot is not None:
+                if error:
+                    self._after_failure(data, bot, fault_kind or "model", False, time.time())
+                else:
+                    self._after_success(data, bot, steps, time.time())
             self._write(data)
 
     def room_hold(self, project_id: str, root_id: str, job: dict) -> None:
@@ -1844,6 +2235,7 @@ class Studio:
             for item in root.get("waiting") or []:
                 if item.get("bot_id") == job["bot_id"] and (item.get("ask") or root_id) == job.get("ask"):
                     item["busy"] = False
+                    item.pop("busy_since", None)
             self._write(data)
 
     def room_waiting_for(self, bot_id: str) -> list[tuple[str, str]]:
@@ -1877,6 +2269,7 @@ class Studio:
                     for job in root.get("waiting") or []:
                         if job.get("busy"):
                             job["busy"] = False
+                            job.pop("busy_since", None)
                             changed = True
                     if root.get("waiting"):
                         waiting.append((project_id, root["id"]))
@@ -1913,7 +2306,7 @@ class Studio:
             return chat["id"]
 
     def post_routine(self, chat_id: str, text: str, reply: str, model: str = "", draft: bool = False, steps=None,
-                     error: bool = False) -> None:
+                     error: bool = False, fault_kind: str = "exception") -> None:
         """Write one passage of a routine in its discussion.
 
         The routine's message, then the bot's reply: posted as a normal reply (unread, notification),
@@ -1925,11 +2318,14 @@ class Studio:
             if chat is None:
                 raise LookupError("Cette discussion n'existe plus.")
             chat["messages"].append({"role": "user", "text": text})
+            bot = self._bot(data, str(chat.get("bot_id") or ""))
             if draft and not error:
                 previous = str(chat.get("draft") or "")
                 chat["draft"] = (previous + "\n\n" + reply) if previous else reply
                 chat["draft_at"] = int(time.time())
                 chat["updated_at"] = int(time.time())
+                if bot is not None:
+                    self._after_success(data, bot, steps, time.time())
                 self._write(data)
                 return
             message = {"role": "assistant", "text": reply}
@@ -1949,6 +2345,11 @@ class Studio:
                 "chat_id": chat_id,
                 "unread": True,
             })
+            if bot is not None:
+                if error:
+                    self._after_failure(data, bot, fault_kind or "exception", False, time.time())
+                else:
+                    self._after_success(data, bot, steps, time.time())
             self._write(data)
 
     def view(self, actor: str = OWNER) -> dict:
@@ -1963,8 +2364,19 @@ class Studio:
         visible = {c["id"] for c in data["chats"]}
         all_notices = list(data["notices"])
         data["notices"] = [n for n in data["notices"] if n.get("chat_id") in visible]
-        bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
-        bots = [dict(bot, spending=self._spend_info(bot)) for bot in bots]
+        may_restart = self.can_repair(actor)
+        bots = []
+        for bot in sorted(data["bots"], key=lambda item: (not item.get("pinned"), item.get("order", 0))):
+            health = load_health(bot.get("health"))
+            fault = public_fault(health) if self._eligible(bot) else None
+            shown = {key: value for key, value in bot.items() if key != "health"}
+            shown["spending"] = self._spend_info(bot)
+            shown["fault"] = fault
+            shown["can_restart"] = bool(fault) and may_restart
+            repairs = public_repairs(health) if self._eligible(bot) else []
+            if repairs:
+                shown["repairs"] = repairs
+            bots.append(shown)
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
         # Pinned discussions first, in the order they were pinned; then the rest, newest activity first.
         # A star never moves a discussion.
@@ -1990,6 +2402,19 @@ class Studio:
         # in the rooms of their projects. "read" is per person, "muted" follows the discussion (Muet).
         replies = []
         for notice in all_notices:
+            if notice.get("kind") == "fault":
+                # One notice per incident. The list mark is the durable signal; this pings once.
+                replies.append({
+                    "id": notice["id"],
+                    "kind": "fault",
+                    "bot_id": notice.get("bot_id") or "",
+                    "title": notice.get("title") or "Un bot est en panne",
+                    "text": notice.get("text") or "",
+                    "at": notice.get("at") or 0,
+                    "read": actor in (notice.get("seen_by") or []),
+                    "muted": False,
+                })
+                continue
             if notice.get("kind") == "room":
                 project_id = notice.get("project_id") or ""
                 if project_id not in mine:

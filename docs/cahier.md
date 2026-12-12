@@ -58,7 +58,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Le bot code dans son dossier : lire, modifier, lancer une commande, comme Claude Code.
 - [x] Skills : finance, comptabilité, e-commerce, dropshipping, et construction d'un système du genre d'Odoo.
 - [x] Mémoire en graphe, qu'on peut voir.
-- [ ] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
+- [x] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
 - [ ] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
 - [ ] Sauvegarde régulière, et restauration.
 - [ ] Journal : invitations, dépenses, envois.
