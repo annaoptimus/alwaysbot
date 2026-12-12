@@ -77,13 +77,23 @@ class Memory:
         turns = [json.loads(line) for line in lines if line.strip()]
         return turns[-limit:]
 
-    def messages(self, user_text: str) -> list[dict]:
-        """Stable system text first, so a repeated prefix can hit a provider cache."""
+    def messages(self, user_text: str, turns: list[dict] | None = None) -> list[dict]:
+        """Stable system text first, so a repeated prefix can hit a provider cache.
+
+        turns: the earlier messages of one discussion. None means the bot's own short memory.
+        """
         messages = []
         stable = self.stable_text()
         if stable:
             messages.append({"role": "system", "content": stable})
-        messages.extend(self.recent_turns())
+        if turns is None:
+            messages.extend(self.recent_turns())
+        else:
+            for turn in turns[-20:]:
+                role = turn.get("role")
+                content = str(turn.get("text", turn.get("content", "")) or "")
+                if role in ("user", "assistant") and content:
+                    messages.append({"role": role, "content": content})
         facts = self.select(user_text)
         content = user_text
         if facts:

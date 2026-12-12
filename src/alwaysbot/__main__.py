@@ -353,7 +353,12 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     self._send(400, {"error": "Ce connecteur n'est pas encore disponible."})
                     return
                 if path == "/v1/chats":
-                    self._send(200, {"chat": studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))})
+                    try:
+                        chat = studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"chat": chat})
                     return
                 if path == "/v1/chats/read":
                     studio.mark_read(str(body.get("id") or ""))
@@ -375,7 +380,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             offline.enqueue(text, thread)
                             self._send(200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."})
                             return
-                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")))
+                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")))
                         offline.enqueue(text, thread, local_reply)
                         chat_id = str(body.get("chat_id") or "")
                         if chat_id:
@@ -383,7 +388,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             studio.add_message(chat_id, "assistant", local_reply)
                         self._send(200, {"status": mode, "reply": local_reply})
                         return
-                    reply = bot.chat(text, studio.bot_brief(str(body.get("chat_id") or "")))
+                    reply = bot.chat(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")))
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
                     chat_id = str(body.get("chat_id") or "")

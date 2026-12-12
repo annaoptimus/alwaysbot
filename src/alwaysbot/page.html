@@ -53,6 +53,11 @@
   .side-bottom { border-top: 1px solid #222; padding: 10px; display: flex; align-items: center; gap: 10px; }
   main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   header { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+  header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head-btn { flex: none; border: 1px solid #2c2c2c; background: #1a1a1a; color: #eee; border-radius: 999px; padding: 6px 12px; font-size: 14px; white-space: nowrap; }
+  .head-btn:hover, .head-btn:focus-visible { background: #262626; }
+  .head-btn[hidden] { display: none; }
+  @media (max-width: 480px) { .head-btn { padding: 6px 9px; font-size: 13px; } .head-count { display: none; } }
   #menu { display: none; background: transparent; border: 0; font-size: 22px; }
   #log { flex: 1; overflow: auto; padding: 8px 16px 12px; }
   .empty { min-height: 100%; display: grid; place-items: center; text-align: center; }
@@ -139,6 +144,14 @@
     .lib-empty { padding-left: 10px; }
     .file-view-bar .ghost { padding: 8px 10px; }
   }
+  .chat-bot { font-size: 12px; }
+  .bot-chats { max-width: 760px; margin: 0 auto; display: grid; gap: 6px; }
+  .bot-chats-head { display: flex; align-items: center; gap: 12px; padding: 8px 4px 14px; }
+  .bot-chats-head .grow { min-width: 120px; }
+  .bot-chats-head .primary { border: 0; border-radius: 999px; padding: 9px 14px; background: #f3f3f3; color: #000; white-space: nowrap; }
+  .bot-chats .chat-pick { background: #141414; width: 100%; text-align: left; border: 0; }
+  .bot-chats .chat-pick.here { outline: 1px solid #3a3a3a; }
+  @media (max-width: 560px) { .bot-chats-head { flex-wrap: wrap; } .bot-chats-head .primary { margin-left: auto; } }
   #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   #toast.on { display: block; }
   @media (max-width: 800px) {
@@ -175,6 +188,8 @@
     <header>
       <button id="menu" type="button" aria-label="Menu">☰</button>
       <strong id="title">AlwaysBot</strong>
+      <button class="head-btn" id="head-chats" type="button" hidden aria-haspopup="menu">Discussions</button>
+      <button class="head-btn" id="head-new" type="button" hidden>＋ Nouvelle</button>
     </header>
     <div id="hits">
       <span class="grow" id="hits-label"></span>
@@ -451,6 +466,8 @@ async function refreshTitle() {
       const emptyTitle = log.querySelector(".empty h1");
       if (emptyTitle && bot && !current.messages.length) emptyTitle.textContent = bot.name;
     }
+  } else if (view.kind === "bot") {
+    await showBotChats(view.id);
   } else if (view.kind === "project") {
     const project = studio.projects.find((item) => item.id === view.id);
     if (project) {
@@ -499,9 +516,9 @@ function paintSide() {
   const bots = visibleBots().filter((bot) => bot.name.toLowerCase().includes(q));
   const hiddenBots = studio.bots.filter((bot) => bot.hidden);
   const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q));
-  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
+  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (!isBlank(chat) || (current && current.id === chat.id)) && (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
   const botRow = (bot) => {
-    const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread);
+    const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread && !isBlank(chat));
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (unread ? '<span class="dot"></span>' : '') +
@@ -520,7 +537,7 @@ function paintSide() {
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -591,6 +608,8 @@ function bindSide() {
       const bot = botBy(row.dataset.bot);
       if (!bot) return;
       showPop(event, [
+        {label: "Nouvelle discussion", run: () => newChatWith(bot.id, "")},
+        {label: "Discussions du bot", run: () => showBotChats(bot.id)},
         {label: "Renommer", run: () => openRename("bot", bot.id)},
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
@@ -629,11 +648,14 @@ function bindSide() {
   });
   document.querySelectorAll("[data-chat]").forEach((row) => { row.onclick = () => openChat(row.dataset.chat, row.dataset.hit ? document.getElementById("find").value.trim() : ""); });
 }
+document.getElementById("head-new").onclick = () => { if (headBot) newChatWith(headBot, current && current.bot_id === headBot ? (current.project_id || "") : ""); };
+document.getElementById("head-chats").onclick = () => { if (headBot) showBotChats(headBot); };
 function showEmpty(title, note) {
   document.getElementById("title").textContent = title;
   log.innerHTML = '<div class="empty"><div><h1>' + title + '</h1><p class="muted">' + note + '</p></div></div>';
 }
 async function showConnectors() {
+  setHeadActions("");
   closeDrawer();
   current = null;
   view = {kind: "connectors", id: ""};
@@ -693,6 +715,7 @@ function fileUrl(projectId, name, inline) {
 }
 let libraryFocus = "";
 async function showLibrary(focusProject) {
+  setHeadActions("");
   closeDrawer();
   current = null;
   view = {kind: "library", id: ""};
@@ -886,6 +909,7 @@ async function openChat(id, query) {
   if (!chat) return;
   current = chat;
   view = {kind: "chat", id: chat.id};
+  setHeadActions(chat.bot_id);
   const bot = botBy(chat.bot_id);
   document.getElementById("title").textContent = (bot ? bot.name : "AlwaysBot") + (chat.title ? " · " + chat.title : "");
   log.innerHTML = "";
@@ -916,19 +940,99 @@ function stepHit(direction) {
   next.scrollIntoView({block: "center", behavior: "smooth"});
   showHits();
 }
-async function openBot(id) {
-  const existing = studio.chats.find((chat) => chat.bot_id === id && !chat.project_id);
-  if (existing) { await openChat(existing.id); return; }
-  const data = await api("/v1/chats", {bot_id: id, project_id: ""});
+function botChats(id) {
+  return studio.chats.filter((chat) => chat.bot_id === id);
+}
+function isBlank(chat) {
+  const full = current && current.id === chat.id ? current : null;
+  if (full) return !full.messages.length;
+  return !chat.title && !(chat.messages && chat.messages.length);
+}
+function chatTime(chat) {
+  if (!chat.updated_at) return "";
+  const d = new Date(chat.updated_at * 1000);
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return sameDay ? d.toLocaleTimeString("fr-BE", {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString("fr-BE", {day: "numeric", month: "short"});
+}
+function setHeadActions(botId) {
+  const chatsBtn = document.getElementById("head-chats");
+  const newBtn = document.getElementById("head-new");
+  headBot = botId || "";
+  if (!headBot) { chatsBtn.hidden = true; newBtn.hidden = true; return; }
+  const count = botChats(headBot).filter((chat) => !isBlank(chat) || (current && current.id === chat.id)).length;
+  chatsBtn.hidden = false;
+  chatsBtn.innerHTML = 'Discussions<span class="head-count"> · ' + count + '</span>';
+  chatsBtn.setAttribute("aria-label", "Discussions de ce bot : " + count);
+  newBtn.hidden = false;
+  newBtn.title = "Nouvelle discussion avec ce bot";
+  newBtn.setAttribute("aria-label", "Nouvelle discussion avec ce bot");
+}
+let headBot = "";
+async function newChatWith(botId, projectId) {
+  closeDrawer();
+  const data = await api("/v1/chats", {bot_id: botId, project_id: projectId || ""});
+  if (data.error || !data.chat) { toast(data.error || "La discussion n'a pas pu être créée."); return; }
   await load();
   await openChat(data.chat.id);
+  document.getElementById("message").focus();
+}
+function chatRowHtml(chat) {
+  const project = studio.projects.find((item) => item.id === chat.project_id);
+  const meta = [project ? project.name : "", chatTime(chat)].filter(Boolean).join(" · ");
+  const here = current && current.id === chat.id;
+  return '<button class="row chat-pick' + (here ? " here" : "") + '" data-chat="' + chat.id + '" type="button">' +
+    '<span class="grow">' + (chat.pinned ? "★ " : "") + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") +
+    (meta ? '<br><span class="muted chat-bot">' + escapeHtml(meta) + '</span>' : '') + '</span>' +
+    (here ? '<span class="muted">ouverte</span>' : '') + '</button>';
+}
+function bindChatRows() {
+  log.querySelectorAll("[data-chat]").forEach((row) => {
+    row.onclick = () => openChat(row.dataset.chat);
+    bindMenu(row, (event) => {
+      const chat = studio.chats.find((item) => item.id === row.dataset.chat);
+      if (!chat) return;
+      showPop(event, [
+        {label: "Renommer", run: () => openRename("chat", chat.id)},
+        {label: chat.unread ? "Marquer comme lu" : "Marquer comme non lu", run: async () => {
+          if (chat.unread) await api("/v1/chats/read", {id: chat.id});
+          else await api("/v1/chats/unread", {id: chat.id});
+          await load();
+          if (view.kind === "bot") showBotChats(view.id);
+          else if (view.kind === "project") openProject(view.id);
+        }}
+      ]);
+    });
+  });
+}
+async function showBotChats(id) {
+  closeDrawer();
+  const bot = botBy(id);
+  if (!bot) return;
+  const chats = botChats(id).filter((chat) => !isBlank(chat));
+  if (!chats.length) { await newChatWith(id, ""); return; }
+  current = null;
+  view = {kind: "bot", id};
+  document.getElementById("title").textContent = bot.name;
+  setHeadActions(id);
+  log.innerHTML = '<div class="bot-chats"><div class="bot-chats-head">' + avatar(bot.name, bot.color, bot.icon) +
+    '<span class="grow"><strong>' + escapeHtml(bot.name) + '</strong><br><span class="muted">' +
+    (chats.length > 1 ? chats.length + " discussions" : "1 discussion") + (bot.role ? " · " + escapeHtml(bot.role) : "") + '</span></span>' +
+    '<button class="primary" id="bot-new-chat" type="button">＋ Nouvelle discussion</button></div>' +
+    chats.map(chatRowHtml).join("") + '</div>';
+  document.getElementById("bot-new-chat").onclick = () => newChatWith(id, "");
+  bindChatRows();
+}
+async function openBot(id) {
+  const chats = botChats(id);
+  if (chats.length > 1) { await showBotChats(id); return; }
+  if (chats.length === 1) { await openChat(chats[0].id); return; }
+  await newChatWith(id, "");
 }
 async function openNewChat() {
-  const bot = visibleBots()[0] || studio.bots[0];
+  const bot = (current && botBy(current.bot_id)) || (view.kind === "bot" && botBy(view.id)) || visibleBots()[0] || studio.bots[0];
   if (!bot) return;
-  const data = await api("/v1/chats", {bot_id: bot.id, project_id: ""});
-  await load();
-  await openChat(data.chat.id);
+  await newChatWith(bot.id, current && current.bot_id === bot.id ? (current.project_id || "") : "");
 }
 async function openProject(id) {
   closeDrawer();
@@ -936,7 +1040,8 @@ async function openProject(id) {
   view = {kind: "project", id};
   const project = studio.projects.find((item) => item.id === id);
   document.getElementById("title").textContent = project ? project.name : "Projet";
-  const chats = studio.chats.filter((chat) => chat.project_id === id);
+  setHeadActions("");
+  const chats = studio.chats.filter((chat) => chat.project_id === id && !isBlank(chat));
   log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button> <button class="ghost" id="files-in-project" type="button">Fichiers du projet</button></div></div>' +
     chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {

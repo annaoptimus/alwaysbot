@@ -244,7 +244,21 @@ class Studio:
         return project
 
     def open_chat(self, bot_id: str, project_id: str = "") -> dict:
+        """Start a new discussion for this bot. The bot's earlier discussions stay as they are.
+
+        If this bot already has an empty discussion in the same project, that one is reused,
+        so clicking "Nouvelle discussion" twice does not pile up empty discussions.
+        """
         data = self._read()
+        if not any(bot["id"] == bot_id for bot in data["bots"]):
+            raise LookupError("Ce bot n'existe plus.")
+        for chat in reversed(data["chats"]):
+            if (
+                chat.get("bot_id") == bot_id
+                and (chat.get("project_id") or "") == (project_id or "")
+                and not chat.get("messages")
+            ):
+                return chat
         chat = {
             "id": self._next(data, "c"),
             "bot_id": bot_id,
@@ -263,6 +277,17 @@ class Studio:
             if chat["id"] == chat_id:
                 return chat
         return None
+
+    def history(self, chat_id: str) -> list[dict] | None:
+        """The messages already written in one discussion, so the model follows that discussion only."""
+        chat = self.chat(chat_id)
+        if chat is None:
+            return None
+        return [
+            {"role": m.get("role"), "text": m.get("text", "")}
+            for m in chat.get("messages", [])
+            if m.get("role") in ("user", "assistant")
+        ]
 
     def add_message(self, chat_id: str, role: str, text: str) -> None:
         data = self._read()

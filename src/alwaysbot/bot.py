@@ -43,8 +43,14 @@ class Bot:
             messages.insert(0, {"role": "system", "content": brief})
         return messages
 
-    def chat(self, text: str, brief: str = "") -> str:
-        messages = self._with_brief(self.memory.messages(text), brief)
+    def _context(self, text: str, history: list[dict] | None) -> list[dict]:
+        """The messages sent to the model. With a history, only that discussion's turns are used."""
+        if history is None:
+            return self.memory.messages(text)
+        return self.memory.messages(text, turns=history)
+
+    def chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> str:
+        messages = self._with_brief(self._context(text, history), brief)
         reply = ""
         for _ in range(6):
             kwargs = {"tools": TOOL_SPECS}
@@ -77,24 +83,26 @@ class Bot:
                 )
         else:
             reply = reply or "trop d'outils, je m'arrête"
-        self.memory.add_turn("user", text)
-        self.memory.add_turn("assistant", reply)
+        if history is None:
+            self.memory.add_turn("user", text)
+            self.memory.add_turn("assistant", reply)
         return reply
 
-    def reply_local(self, text: str, brief: str = "") -> str:
+    def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None) -> str:
         """Answer without the online model, from memory on this device."""
         local = (self.config.get("routing") or {}).get("local")
         if isinstance(local, dict) and local.get("base_url") and local.get("model"):
             try:
-                messages = self._with_brief(self.memory.messages(text), brief)
+                messages = self._with_brief(self._context(text, history), brief)
                 kwargs = {}
                 if self._post is not None:
                     kwargs["post"] = self._post
                 message, _target = complete([local], messages, **kwargs)
                 reply = message.get("content") or ""
                 if reply:
-                    self.memory.add_turn("user", text)
-                    self.memory.add_turn("assistant", reply)
+                    if history is None:
+                        self.memory.add_turn("user", text)
+                        self.memory.add_turn("assistant", reply)
                     return reply
             except Exception:
                 pass
@@ -104,8 +112,9 @@ class Bot:
             reply = "Réponse sur cet appareil, d'après la mémoire :\n" + lines
         else:
             reply = "Réponse sur cet appareil. J'ai noté : " + text
-        self.memory.add_turn("user", text)
-        self.memory.add_turn("assistant", reply)
+        if history is None:
+            self.memory.add_turn("user", text)
+            self.memory.add_turn("assistant", reply)
         return reply
 
     def remember(self, text: str) -> str:
