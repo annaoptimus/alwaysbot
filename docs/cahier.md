@@ -1,6 +1,6 @@
 # Cahier AlwaysBot
 
-Grokcraft lit ce fichier. Il coche une seule ligne `- [ ]` par passage, la première. Il sauvegarde avant de changer le code. Il ne refait pas ce qui est coché.
+Grokcraft lit ce fichier. Toutes les 15 minutes, si la ligne précédente est terminée, il coche la première ligne `- [ ]` encore ouverte. Une seule ligne par passage. Le PC peut être éteint : le résultat est poussé sur GitHub. Le PC le prend au prochain double-clic sur AlwaysBot, après une sauvegarde.
 
 Produit : des bots permanents, avec projets et discussions, utilisables sur le PC et le téléphone. L'écran ressemble à Grok : liste à gauche, discussion au centre. Pas de Kanban sur l'accueil.
 
