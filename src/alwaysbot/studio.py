@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import unicodedata
 from pathlib import Path
 
@@ -55,6 +57,14 @@ def _snippet(text: str, start: int, end: int, width: int = 44) -> dict:
 
 
 OWNER = "owner"
+try:
+    BRUSSELS = ZoneInfo("Europe/Brussels")
+except Exception:  # no time zone data on this machine
+    BRUSSELS = None
+# Spending warning: tokens used by each bot during the current month, and the ceiling chosen by the owner.
+DEFAULT_SPEND_LIMIT = 1_000_000
+SPEND_WARN_RATIO = 0.8
+MAX_SPEND_LIMIT = 1_000_000_000
 
 
 def member_key(raw: str) -> str:
@@ -197,6 +207,96 @@ class Studio:
                     self._write(data)
                     return bot
             raise LookupError("Ce bot n'existe plus.")
+
+    @staticmethod
+    def _month(now: float | None = None) -> str:
+        moment = datetime.fromtimestamp(now if now is not None else time.time(), BRUSSELS)
+        return moment.strftime("%Y-%m")
+
+    def _spend_info(self, bot: dict, now: float | None = None) -> dict:
+        """Tokens this bot used this month, its ceiling, and whether to warn."""
+        month = self._month(now)
+        spend = bot.get("spend") if isinstance(bot.get("spend"), dict) else {}
+        current = spend.get("month") == month
+        tokens = int(spend.get("tokens") or 0) if current else 0
+        limit = bot.get("spend_limit")
+        limit = DEFAULT_SPEND_LIMIT if limit is None else int(limit)
+        ratio = (tokens / limit) if limit > 0 else 0.0
+        if limit > 0 and tokens >= limit:
+            level = "over"
+        elif limit > 0 and ratio >= SPEND_WARN_RATIO:
+            level = "warn"
+        else:
+            level = "ok"
+        return {
+            "month": month,
+            "tokens": tokens,
+            "prompt_tokens": int(spend.get("prompt_tokens") or 0) if current else 0,
+            "completion_tokens": int(spend.get("completion_tokens") or 0) if current else 0,
+            "calls": int(spend.get("calls") or 0) if current else 0,
+            "estimated": bool(spend.get("estimated_calls")) if current else False,
+            "limit": limit,
+            "default_limit": limit == DEFAULT_SPEND_LIMIT and bot.get("spend_limit") is None,
+            "percent": int(round(ratio * 100)) if limit > 0 else 0,
+            "warn_percent": int(SPEND_WARN_RATIO * 100),
+            "level": level,
+        }
+
+    def bot_of_chat(self, chat_id: str) -> str:
+        chat = self.chat(chat_id)
+        return str(chat.get("bot_id") or "") if chat else ""
+
+    def record_spend(self, bot_id: str, usage: dict | None, now: float | None = None) -> dict | None:
+        """Add the tokens of one reply to the bot's spending of the current month."""
+        if not bot_id or not isinstance(usage, dict) or not usage.get("calls"):
+            return None
+        with self.lock:
+            data = self._read()
+            bot = next((b for b in data["bots"] if b["id"] == bot_id), None)
+            if bot is None:
+                return None
+            month = self._month(now)
+            spend = bot.get("spend") if isinstance(bot.get("spend"), dict) else {}
+            if spend.get("month") != month:
+                spend = {"month": month, "tokens": 0, "prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "estimated_calls": 0}
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens", "calls", "estimated_calls"):
+                try:
+                    value = max(0, int(usage.get(key) or 0))
+                except (TypeError, ValueError):
+                    value = 0
+                target = "tokens" if key == "total_tokens" else key
+                spend[target] = int(spend.get(target) or 0) + value
+            bot["spend"] = spend
+            self._write(data)
+            return self._spend_info(bot, now)
+
+    def set_spend_limit(self, bot_id: str, limit) -> dict:
+        """Set the monthly token ceiling of a bot. 0 means no ceiling, None goes back to the default."""
+        if limit is not None:
+            if isinstance(limit, bool):
+                raise ValueError("Le plafond doit être un nombre de tokens.")
+            if isinstance(limit, float) and not limit.is_integer():
+                raise ValueError("Le plafond doit être un nombre entier de tokens.")
+            if isinstance(limit, str):
+                cleaned = limit.replace(" ", "").replace("\u202f", "").replace("\u00a0", "")
+                if not cleaned.isdigit():
+                    raise ValueError("Le plafond doit être un nombre entier de tokens.")
+                limit = int(cleaned)
+            if not isinstance(limit, int):
+                raise ValueError("Le plafond doit être un nombre entier de tokens.")
+            if limit < 0 or limit > MAX_SPEND_LIMIT:
+                raise ValueError("Le plafond doit être entre 0 et 1 000 000 000 tokens.")
+        with self.lock:
+            data = self._read()
+            bot = next((b for b in data["bots"] if b["id"] == bot_id), None)
+            if bot is None:
+                raise LookupError("Ce bot n'existe plus.")
+            if limit is None:
+                bot.pop("spend_limit", None)
+            else:
+                bot["spend_limit"] = limit
+            self._write(data)
+            return dict(bot, spending=self._spend_info(bot))
 
     def bot_brief(self, chat_id: str) -> str:
         """What identifies the bot of a discussion: its name, its role, its instructions, its memory."""
@@ -1110,6 +1210,7 @@ class Studio:
         all_notices = list(data["notices"])
         data["notices"] = [n for n in data["notices"] if n.get("chat_id") in visible]
         bots = sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0)))
+        bots = [dict(bot, spending=self._spend_info(bot)) for bot in bots]
         projects = sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0)))
         chats = sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True)
         light = [

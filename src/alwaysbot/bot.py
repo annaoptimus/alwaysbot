@@ -7,13 +7,14 @@ from pathlib import Path
 
 from alwaysbot.config import load_config, route_targets
 from alwaysbot.memory import Memory
-from alwaysbot.provider import complete, model_label
+from alwaysbot.provider import complete, model_label, start_meter, take_meter
 from alwaysbot.tools import TOOL_SPECS, execute
 
 class Reply(str):
     """The reply text, with the name of the model that wrote it (empty when unknown)."""
 
     model = ""
+    usage = None
 
     def __new__(cls, text: str, model: str = ""):
         reply = super().__new__(cls, text)
@@ -61,6 +62,16 @@ class Bot:
         return self.memory.messages(text, turns=history)
 
     def chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
+        start_meter()
+        try:
+            reply = self._chat(text, brief, history)
+        except BaseException:
+            take_meter()
+            raise
+        reply.usage = take_meter()
+        return reply
+
+    def _chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
         messages = self._with_brief(self._context(text, history), brief)
         reply = ""
         used: dict | None = None

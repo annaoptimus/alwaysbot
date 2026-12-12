@@ -241,6 +241,34 @@
     #menu { display: block; }
     #composer { margin-bottom: calc(12px + env(safe-area-inset-bottom)); }
   }
+  /* Spending warning per bot */
+  #spend-banner { display: none; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #2a2110; border: 1px solid #5a4520; color: #f5d99a; font-size: 14px; line-height: 1.4; gap: 8px; align-items: flex-start; }
+  #spend-banner.on { display: flex; flex-wrap: wrap; }
+  #spend-banner.over { background: #2e1614; border-color: #6a2e28; color: #ffb3a8; }
+  #spend-banner .spend-lines { flex: 1 1 220px; min-width: 0; display: grid; gap: 6px; }
+  #spend-banner .spend-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  #spend-banner .spend-line span { overflow-wrap: anywhere; }
+  #spend-banner button { border: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255,255,255,.1); color: inherit; font-size: 13px; white-space: nowrap; }
+  #spend-banner button:hover { background: rgba(255,255,255,.18); }
+  .spend-mark { flex: none; font-size: 12px; line-height: 1; color: #f5c542; border: 1px solid #6b5520; border-radius: 6px; padding: 2px 4px; }
+  .spend-mark.over { color: #ff8a7a; border-color: #6a2e28; }
+  #spend { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #spend.on { display: grid; }
+  #spend form { width: min(460px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; max-height: calc(100dvh - 32px); overflow: auto; }
+  #spend h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+  #spend .hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.4; }
+  #spend-state { margin: 0; padding: 10px 12px; border-radius: 10px; background: #0f0f0f; border: 1px solid #2a2a2a; font-size: 14px; line-height: 1.45; }
+  #spend-state.warn { border-color: #5a4520; color: #f5d99a; }
+  #spend-state.over { border-color: #6a2e28; color: #ffb3a8; }
+  #spend-bar { height: 6px; border-radius: 999px; background: #262626; overflow: hidden; }
+  #spend-bar i { display: block; height: 100%; background: #3dd68c; }
+  #spend-bar i.warn { background: #f5c542; }
+  #spend-bar i.over { background: #e85d4c; }
+  #spend label { font-size: 14px; color: #ddd; }
+  #spend input { background: #0f0f0f; border: 1px solid #333; border-radius: 10px; padding: 12px; font-size: 16px; width: 100%; }
+  #spend input:focus { outline: none; border-color: #666; }
+  #spend-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #spend-error:empty { display: none; }
 </style>
 </head>
 <body>
@@ -271,6 +299,7 @@
       <button class="head-btn" id="head-chats" type="button" hidden aria-haspopup="menu">Discussions</button>
       <button class="head-btn" id="head-new" type="button" hidden>＋ Nouvelle</button>
     </header>
+    <div id="spend-banner" role="status" aria-live="polite"></div>
     <div id="hits">
       <span class="grow" id="hits-label"></span>
       <button id="hits-prev" type="button" aria-label="Résultat précédent">↑</button>
@@ -311,6 +340,22 @@
     <div class="actions">
       <button type="button" id="instr-cancel">Annuler</button>
       <button class="primary" id="instr-save" type="submit">Enregistrer</button>
+    </div>
+  </form>
+</div>
+<div id="spend">
+  <form id="spend-form">
+    <h1 id="spend-title">Dépense</h1>
+    <p id="spend-state"></p>
+    <div id="spend-bar" aria-hidden="true"><i></i></div>
+    <p class="hint" id="spend-detail"></p>
+    <label for="spend-limit">Plafond par mois, en tokens</label>
+    <input id="spend-limit" inputmode="numeric" autocomplete="off" placeholder="1000000">
+    <p class="hint">L'avertissement apparaît à partir de 80 % du plafond. 0 = pas de plafond. Laisse vide pour revenir au plafond par défaut (1 000 000).</p>
+    <p id="spend-error"></p>
+    <div class="actions">
+      <button type="button" id="spend-cancel">Fermer</button>
+      <button class="primary" id="spend-save" type="submit">Enregistrer</button>
     </div>
   </form>
 </div>
@@ -446,6 +491,103 @@ document.getElementById("instr-form").onsubmit = async (event) => {
     closeInstructions();
     await load();
     toast(text ? "Instructions enregistrées" : "Instructions effacées");
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "L'enregistrement n'a pas marché. Réessaie.";
+  } finally {
+    save.disabled = false;
+  }
+};
+/* Spending: tokens used by each bot this month, with a warning before its ceiling. */
+const MONTHS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+function fmtTokens(n) { return String(Math.max(0, Math.round(n || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f"); }
+function monthLabel(month) {
+  const parts = String(month || "").split("-");
+  const index = parseInt(parts[1], 10) - 1;
+  return (MONTHS_FR[index] || "") + (parts[0] ? " " + parts[0] : "");
+}
+function spendingOf(bot) { return (bot && bot.spending) || null; }
+function spendMark(bot) {
+  const sp = spendingOf(bot);
+  if (!sp || sp.level === "ok") return "";
+  const label = sp.level === "over" ? "Plafond de dépense dépassé" : "Dépense proche du plafond";
+  return '<span class="spend-mark' + (sp.level === "over" ? " over" : "") + '" title="' + label + " : " + sp.percent + ' %">▲</span>';
+}
+function spendSentence(bot) {
+  const sp = spendingOf(bot);
+  const used = fmtTokens(sp.tokens) + " tokens sur " + fmtTokens(sp.limit);
+  if (sp.level === "over") return escapeHtml(bot.name) + " a dépassé son plafond de " + monthLabel(sp.month) + " : " + used + " (" + sp.percent + " %).";
+  return escapeHtml(bot.name) + " approche de son plafond de " + monthLabel(sp.month) + " : " + used + " (" + sp.percent + " %).";
+}
+function paintSpendBanner() {
+  const banner = document.getElementById("spend-banner");
+  const owner = !studio.me || studio.me === "owner";
+  const flagged = owner ? studio.bots.filter((bot) => { const sp = spendingOf(bot); return sp && sp.level !== "ok"; }) : [];
+  if (!flagged.length) { banner.className = ""; banner.innerHTML = ""; return; }
+  const over = flagged.some((bot) => spendingOf(bot).level === "over");
+  banner.className = "on" + (over ? " over" : "");
+  banner.innerHTML = '<span aria-hidden="true">▲</span><div class="spend-lines">' + flagged.map((bot) =>
+    '<div class="spend-line"><span>' + spendSentence(bot) + '</span><button type="button" data-spend="' + bot.id + '">Voir la dépense</button></div>'
+  ).join("") + '</div>';
+  banner.querySelectorAll("[data-spend]").forEach((button) => { button.onclick = () => openSpend(button.dataset.spend); });
+}
+let spendingBot = null;
+function paintSpendDialog() {
+  const bot = botBy(spendingBot);
+  if (!bot) return;
+  const sp = spendingOf(bot) || {tokens: 0, limit: 0, percent: 0, level: "ok", calls: 0, month: ""};
+  document.getElementById("spend-title").textContent = "Dépense de " + bot.name;
+  const state = document.getElementById("spend-state");
+  state.className = sp.level === "ok" ? "" : sp.level;
+  if (!sp.limit) state.textContent = "Ce mois-ci (" + monthLabel(sp.month) + ") : " + fmtTokens(sp.tokens) + " tokens. Pas de plafond.";
+  else if (sp.level === "over") state.textContent = "Plafond dépassé : " + fmtTokens(sp.tokens) + " tokens sur " + fmtTokens(sp.limit) + " (" + sp.percent + " %).";
+  else if (sp.level === "warn") state.textContent = "Proche du plafond : " + fmtTokens(sp.tokens) + " tokens sur " + fmtTokens(sp.limit) + " (" + sp.percent + " %).";
+  else state.textContent = "Ce mois-ci (" + monthLabel(sp.month) + ") : " + fmtTokens(sp.tokens) + " tokens sur " + fmtTokens(sp.limit) + " (" + sp.percent + " %).";
+  const bar = document.querySelector("#spend-bar i");
+  bar.style.width = (sp.limit ? Math.min(100, sp.percent) : 0) + "%";
+  bar.className = sp.level === "ok" ? "" : sp.level;
+  const calls = sp.calls || 0;
+  document.getElementById("spend-detail").textContent =
+    fmtTokens(sp.prompt_tokens) + " tokens envoyés, " + fmtTokens(sp.completion_tokens) + " reçus, " + calls + (calls > 1 ? " appels" : " appel") + " au modèle." +
+    (sp.estimated ? " Une partie est estimée, car le modèle n'a pas donné son compte de tokens." : "") +
+    " Le compte repart de zéro chaque mois.";
+  const input = document.getElementById("spend-limit");
+  input.value = bot.spend_limit === undefined || bot.spend_limit === null ? "" : String(bot.spend_limit);
+  input.placeholder = String(sp.limit && (bot.spend_limit === undefined || bot.spend_limit === null) ? sp.limit : 1000000);
+}
+function openSpend(botId) {
+  const bot = botBy(botId);
+  if (!bot) return;
+  spendingBot = bot.id;
+  document.getElementById("spend-error").textContent = "";
+  paintSpendDialog();
+  document.getElementById("spend").className = "on";
+  setTimeout(() => { document.getElementById("spend-limit").focus(); }, 30);
+}
+function closeSpend() {
+  document.getElementById("spend").className = "";
+  spendingBot = null;
+}
+document.getElementById("spend-cancel").onclick = closeSpend;
+document.getElementById("spend").onclick = (event) => { if (event.target.id === "spend") closeSpend(); };
+document.getElementById("spend-limit").onkeydown = (event) => {
+  if (event.key === "Escape") { event.preventDefault(); closeSpend(); }
+};
+document.getElementById("spend-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!spendingBot) return;
+  const id = spendingBot;
+  const raw = document.getElementById("spend-limit").value.replace(/[\s\u202f\u00a0]/g, "");
+  const error = document.getElementById("spend-error");
+  error.textContent = "";
+  if (raw && !/^\d+$/.test(raw)) { error.textContent = "Écris un nombre entier de tokens, par exemple 500000."; return; }
+  const save = document.getElementById("spend-save");
+  save.disabled = true;
+  try {
+    const result = await api("/v1/bots/spend-limit", {id, limit: raw === "" ? null : Number(raw)});
+    if (result.error) { error.textContent = result.error; return; }
+    closeSpend();
+    await load();
+    toast(raw === "" ? "Plafond par défaut rétabli" : (raw === "0" ? "Plafond retiré" : "Plafond enregistré"));
   } catch (problem) {
     if (problem.message !== "auth") error.textContent = "L'enregistrement n'a pas marché. Réessaie.";
   } finally {
@@ -671,6 +813,7 @@ function paintSide() {
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (studio.chats.some((chat) => chat.bot_id === bot.id && chat.pending && chat.queue !== "error") ? '<span class="queue-mark" title="En attente de réponse">…</span>' : '') +
       (unread ? '<span class="dot"></span>' : '') +
+      spendMark(bot) +
       '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
   };
   document.getElementById("side").innerHTML =
@@ -765,6 +908,7 @@ function bindSide() {
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
         {label: "Instructions", run: () => openInstructions(bot.id)},
+        {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
         {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")},
         {label: "Cacher", run: () => setHidden(bot, true)}
@@ -1881,6 +2025,8 @@ async function pollStudio() {
     const data = await api("/v1/studio");
     studio = data;
     paintSide();
+    paintSpendBanner();
+    if (spendingBot && document.activeElement !== document.getElementById("spend-limit")) paintSpendDialog();
     await handleReplies(data, false);
     paintBadge();
   } catch (error) { /* offline or logged out: try again next time */ }
@@ -1911,6 +2057,7 @@ let notifyStarted = false;
 async function load() {
   studio = await api("/v1/studio");
   paintSide();
+  paintSpendBanner();
   await handleReplies(studio, !notifyStarted);
   notifyStarted = true;
   paintBadge();

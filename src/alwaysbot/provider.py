@@ -2,10 +2,78 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import urllib.error
 import urllib.request
+
+# Usage meter of the reply being prepared in this thread (tokens sent and received).
+_meter: contextvars.ContextVar = contextvars.ContextVar("alwaysbot_meter", default=None)
+_USAGE_KEY = "_alwaysbot_usage"
+
+
+def start_meter() -> dict:
+    """Start counting the tokens used by the model calls of this thread, until take_meter()."""
+    meter = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0, "estimated_calls": 0}
+    _meter.set(meter)
+    return meter
+
+
+def take_meter() -> dict | None:
+    meter = _meter.get()
+    _meter.set(None)
+    return meter
+
+
+def _size(value) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, str):
+        return len(value)
+    try:
+        return len(json.dumps(value, ensure_ascii=False))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _int(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def note_usage(usage, messages: list[dict], message) -> None:
+    """Add one model call to the meter: the provider's own token counts, or an estimate when it gives none."""
+    meter = _meter.get()
+    if meter is None:
+        return
+    meter["calls"] += 1
+    prompt = completion = total = None
+    if isinstance(usage, dict):
+        prompt = _int(usage.get("prompt_tokens", usage.get("input_tokens")))
+        completion = _int(usage.get("completion_tokens", usage.get("output_tokens")))
+        total = _int(usage.get("total_tokens"))
+    if prompt is None and completion is None and not total:
+        chars_in = sum(_size(m.get("content")) for m in messages if isinstance(m, dict))
+        if isinstance(message, dict):
+            chars_out = _size(message.get("content")) + _size(message.get("tool_calls"))
+        else:
+            chars_out = _size(message)
+        prompt = (chars_in + 3) // 4
+        completion = (chars_out + 3) // 4
+        total = prompt + completion
+        meter["estimated_calls"] += 1
+    else:
+        prompt = prompt or 0
+        completion = completion or 0
+        if not total:
+            total = prompt + completion
+    meter["prompt_tokens"] += prompt
+    meter["completion_tokens"] += completion
+    meter["total_tokens"] += total
 
 
 class ProviderError(Exception):
@@ -32,9 +100,14 @@ def post_chat(base_url: str, api_key: str, model: str, messages: list[dict], too
     except urllib.error.URLError as exc:
         raise ProviderError("cannot reach " + url + ": " + str(exc.reason)) from exc
     try:
-        return payload["choices"][0]["message"]
+        message = payload["choices"][0]["message"]
     except (KeyError, IndexError, TypeError) as exc:
         raise ProviderError("unexpected provider response") from exc
+    # Keep the provider's token counts with the message; complete() takes them out again.
+    if isinstance(message, dict) and isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+        message = dict(message)
+        message[_USAGE_KEY] = payload["usage"]
+    return message
 
 
 def complete(targets: list[dict], messages: list[dict], tools=None, post=post_chat) -> tuple[dict, dict]:
@@ -57,6 +130,8 @@ def complete(targets: list[dict], messages: list[dict], tools=None, post=post_ch
                 message = post(target["base_url"], api_key, target["model"], messages)
             if isinstance(message, str):
                 message = {"role": "assistant", "content": message}
+            usage = message.pop(_USAGE_KEY, None) if isinstance(message, dict) else None
+            note_usage(usage, messages, message)
             return message, target
         except ProviderError as exc:
             errors.append(str(exc))

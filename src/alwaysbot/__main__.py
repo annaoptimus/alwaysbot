@@ -77,10 +77,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     project_files = ProjectFiles(bot.home / "projects")
     oauth_pending: dict[str, tuple[str, str]] = {}
 
+    def note_spend(bot_id: str, reply) -> None:
+        """Count the tokens of a reply toward the bot that wrote it."""
+        try:
+            studio.record_spend(bot_id, getattr(reply, "usage", None))
+        except Exception:
+            pass  # counting must never lose a reply
+
     def improve_pending() -> None:
         for item in offline.take_to_improve():
             try:
                 cloud = bot.chat(item["text"], studio.bot_brief(str(item.get("thread") or "")))
+                note_spend(studio.bot_of_chat(str(item.get("thread") or "")), cloud)
             except ProviderError:
                 offline.release(item["id"])
                 continue
@@ -112,6 +120,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             brief = studio.bot_brief(chat_id)
             try:
                 reply = bot.chat(batch_text(texts), brief, history)
+                note_spend(studio.bot_of_chat(chat_id), reply)
             except ProviderError as exc:
                 _history, latest = studio.batch(chat_id)
                 if len(latest) != len(texts):
@@ -151,6 +160,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 try:
                     brief, history, question = studio.room_context(project_id, root_id, job)
                     reply = bot.chat(question, brief, history)
+                    note_spend(str(job.get("bot_id") or ""), reply)
                     studio.room_answer(project_id, root_id, job, str(reply), getattr(reply, "model", ""))
                 except Exception as exc:  # the mention stays visible, with what went wrong
                     studio.room_answer(
@@ -579,6 +589,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     self._send(200, {"bot": saved})
                     return
+                if path == "/v1/bots/spend-limit":
+                    try:
+                        saved = studio.set_spend_limit(str(body.get("id") or ""), body.get("limit"))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send(200, {"bot": saved})
+                    return
                 if path == "/v1/bots/hide":
                     try:
                         hidden_bot = studio.hide_bot(str(body.get("id") or ""), bool(body.get("hidden")))
@@ -721,6 +742,8 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id) or chat, "offline": offline.state()})
                         return
                     reply = bot.chat(text, studio.bot_brief(chat_id), studio.history(chat_id))
+                    if chat_id:
+                        note_spend(studio.bot_of_chat(chat_id), reply)
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
                     if chat_id:
@@ -745,8 +768,11 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     text = "\n".join(item["text"] for item in waiting)
                     threads = {str(item.get("thread") or "") for item in waiting}
-                    brief = studio.bot_brief(threads.pop()) if len(threads) == 1 else ""
+                    only_thread = next(iter(threads)) if len(threads) == 1 else ""
+                    brief = studio.bot_brief(only_thread) if only_thread else ""
                     reply = bot.chat(text, brief)
+                    if only_thread:
+                        note_spend(studio.bot_of_chat(only_thread), reply)
                     self._send(200, {"reply": reply, "sent": len(waiting)})
                     return
                 if path == "/v1/offline/dismiss":
