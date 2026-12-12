@@ -5,15 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import time
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from alwaysbot.auth import Gate, identity_email
 from alwaysbot.bot import Bot
 from alwaysbot.config import load_env_file
-from alwaysbot.connectors import Connectors, github_login, gmail_subjects
+from alwaysbot.connectors import Connectors, email_from_id_token, exchange_google_code, github_login, google_auth_url
 from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.projects import Board
@@ -35,6 +36,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     gate = Gate(users, bot.home / "auth.json")
     studio = Studio(bot.home / "studio.json")
     connectors = Connectors(bot.home / "connectors.json")
+    oauth_pending: dict[str, str] = {}
 
     def improve_pending() -> None:
         for item in offline.take_to_improve():
@@ -84,6 +86,35 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/health":
                 self._send(200, {"ok": True, "bot": bot.name})
                 return
+            if path == "/oauth/google":
+                params = parse_qs(query)
+                state = (params.get("state") or [""])[0]
+                code = (params.get("code") or [""])[0]
+                verifier = oauth_pending.pop(state, "")
+                if not code or not verifier:
+                    self._send(400, "Google n'a pas confirmé cette autorisation.", "text/html; charset=utf-8")
+                    return
+                try:
+                    tokens = exchange_google_code(
+                        os.environ.get("GOOGLE_CLIENT_ID", ""),
+                        os.environ.get("GOOGLE_CLIENT_SECRET", ""),
+                        code,
+                        verifier,
+                    )
+                    email = email_from_id_token(str(tokens.get("id_token") or ""))
+                except Exception:
+                    self._send(400, "L'échange avec Google a échoué.", "text/html; charset=utf-8")
+                    return
+                if not gate.find(email):
+                    self._send(403, "Ce compte Gmail n'est pas autorisé.", "text/html; charset=utf-8")
+                    return
+                connectors.save("gmail", {
+                    "email": email,
+                    "refresh_token": tokens.get("refresh_token") or "",
+                    "access_token": tokens.get("access_token") or "",
+                })
+                self._send(200, "<p>Gmail est connecté pour " + email + '.</p><p><a href="/">Retour</a></p>', "text/html; charset=utf-8")
+                return
             if path == "/v1/me":
                 email = gate.email_for(self._token())
                 headers = None
@@ -111,6 +142,18 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/connectors":
                 self._send(200, {"connectors": connectors.catalog()})
+                return
+            if path == "/v1/connectors/gmail/start":
+                client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
+                if not client_id:
+                    self._send(200, "La fenêtre Google n'est pas encore branchée. Il manque GOOGLE_CLIENT_ID dans le fichier .env.", "text/plain; charset=utf-8")
+                    return
+                state = secrets.token_urlsafe(24)
+                verifier = secrets.token_urlsafe(48)
+                oauth_pending[state] = verifier
+                self.send_response(302)
+                self.send_header("Location", google_auth_url(client_id, state, verifier))
+                self.end_headers()
                 return
             if path == "/v1/chats":
                 chat_id = ""
@@ -184,9 +227,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     service = str(body.get("id") or "")
                     try:
                         if service == "gmail":
-                            subjects = gmail_subjects(str(body.get("email") or ""), str(body.get("secret") or ""))
-                            connectors.save(service, {"email": body.get("email") or "", "password": body.get("secret") or ""})
-                            self._send(200, {"ok": True, "detail": subjects, "connectors": connectors.catalog()})
+                            self._send(400, {"error": "Gmail s'ouvre dans la fenêtre Google, pas avec un mot de passe."})
                             return
                         if service == "github":
                             login = github_login(str(body.get("secret") or ""))

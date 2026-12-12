@@ -234,10 +234,10 @@ async function showConnectors() {
     ).join("") + '</div>';
   log.querySelectorAll("[data-connect]").forEach((button) => {
     button.onclick = async () => {
-      const secret = prompt(button.dataset.connect === "gmail" ? "Mot de passe d'application Gmail" : "Jeton GitHub");
+      if (button.dataset.connect === "gmail") { location.href = "/v1/connectors/gmail/start"; return; }
+      const secret = prompt("Jeton GitHub");
       if (!secret) return;
-      const email = button.dataset.connect === "gmail" ? prompt("Adresse Gmail", "annaoptimusgg@gmail.com") : "";
-      const result = await api("/v1/connectors/connect", {id: button.dataset.connect, email, secret});
+      const result = await api("/v1/connectors/connect", {id: button.dataset.connect, secret});
       if (result.error) alert(result.error);
       else if (result.detail) alert(result.detail.join("\n"));
       showConnectors();
