@@ -99,6 +99,7 @@ class Studio:
             bot.setdefault("home", "agents/" + bot["id"])
             bot.setdefault("hidden", False)
             bot.setdefault("instructions", "")
+            bot.setdefault("paused", False)
         for index, project in enumerate(data["projects"]):
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
@@ -340,6 +341,49 @@ class Studio:
                     self._write(data)
                     return bot
             raise LookupError("Ce bot n'existe plus.")
+
+    def pause_bot(self, bot_id: str, paused: bool) -> dict:
+        with self.lock:
+            """Pause a bot urgently, or resume it. Its discussions and memory stay; waiting messages are kept."""
+            data = self._read()
+            for bot in data["bots"]:
+                if bot["id"] == bot_id:
+                    bot["paused"] = bool(paused)
+                    if not paused:
+                        # A reply that failed while the bot was paused is tried again on resume.
+                        for chat in data["chats"]:
+                            if chat.get("bot_id") == bot_id and chat.get("queue") == "error":
+                                chat["queue"] = ""
+                                chat["queue_error"] = ""
+                    self._write(data)
+                    return bot
+            raise LookupError("Ce bot n'existe plus.")
+
+    def bot_paused(self, bot_id: str) -> bool:
+        with self.lock:
+            return any(bot["id"] == bot_id and bot.get("paused") for bot in self._read()["bots"])
+
+    def chat_paused(self, chat_id: str) -> bool:
+        """True when the bot of this discussion is paused."""
+        return self.bot_paused(self.bot_of_chat(chat_id))
+
+    def waiting_chats(self, bot_id: str) -> list[str]:
+        """Discussions of this bot with messages waiting for a reply and nobody answering them."""
+        with self.lock:
+            return [
+                chat["id"] for chat in self._read()["chats"]
+                if chat.get("bot_id") == bot_id and chat.get("queue") != "busy" and self._split_pending(chat)[1]
+            ]
+
+    def unclaim(self, chat_id: str) -> None:
+        """Stop answering this discussion for now. The waiting messages stay waiting."""
+        with self.lock:
+            data = self._read()
+            for chat in data["chats"]:
+                if chat["id"] == chat_id and chat.get("queue") == "busy":
+                    chat["queue"] = ""
+                    self._write(data)
+                    return
 
     def pin(self, kind: str, item_id: str, pinned: bool) -> None:
         with self.lock:
@@ -658,6 +702,8 @@ class Studio:
                 if chat["id"] == chat_id:
                     if chat.get("queue") in ("busy", "error"):
                         return False
+                    if any(bot["id"] == chat.get("bot_id") and bot.get("paused") for bot in data["bots"]):
+                        return False
                     if not self._split_pending(chat)[1]:
                         return False
                     chat["queue"] = "busy"
@@ -688,6 +734,12 @@ class Studio:
                 if chat["id"] != chat_id:
                     continue
                 pending = self._split_pending(chat)[1]
+                if any(bot["id"] == chat.get("bot_id") and bot.get("paused") for bot in data["bots"]):
+                    # The bot was paused while the model was answering: the reply is dropped, the messages stay waiting.
+                    if chat.get("queue") == "busy":
+                        chat["queue"] = ""
+                        self._write(data)
+                    return False
                 if len(pending) != count:
                     return False
                 for message in pending:
@@ -717,6 +769,11 @@ class Studio:
             data = self._read()
             for chat in data["chats"]:
                 if chat["id"] == chat_id:
+                    if any(bot["id"] == chat.get("bot_id") and bot.get("paused") for bot in data["bots"]):
+                        # Paused meanwhile: no error shown, the messages simply wait for the resume.
+                        if chat.get("queue") == "busy":
+                            chat["queue"] = ""
+                        continue
                     chat["queue"] = "error"
                     chat["queue_error"] = error
             self._write(data)
@@ -939,6 +996,7 @@ class Studio:
             out["thread"] = thread
             out["waiting"] = [
                 {"bot_id": w["bot_id"], "name": (bots.get(w["bot_id"]) or {}).get("name") or w.get("bot_name") or "Agent"}
+                | ({"paused": True} if (bots.get(w["bot_id"]) or {}).get("paused") else {})
                 for w in message.get("waiting") or []
             ]
             messages.append(out)
@@ -1050,14 +1108,17 @@ class Studio:
             if root is None:
                 return None
             waiting = root.get("waiting") or []
+            paused = {bot["id"] for bot in data["bots"] if bot.get("paused")}
             while waiting:
-                job = waiting[0]
+                job = next((item for item in waiting if item.get("bot_id") not in paused), None)
+                if job is None:
+                    return None  # only paused agents wait here: their mentions wait for the resume
                 if job.get("busy"):
                     return None
                 ask_id = job.get("ask") or root_id
                 ask = root if ask_id == root_id else next((r for r in root.get("thread") or [] if r["id"] == ask_id), None)
                 if ask is None:
-                    waiting.pop(0)
+                    waiting.remove(job)
                     continue
                 job["busy"] = True
                 self._write(data)
@@ -1172,12 +1233,38 @@ class Studio:
             ]
             self._write(data)
 
+    def room_hold(self, project_id: str, root_id: str, job: dict) -> None:
+        """The agent was paused while answering: its mention stays waiting, not busy, and nothing is written."""
+        with self.lock:
+            data = self._read()
+            room = (data.get("rooms") or {}).get(project_id) or {}
+            root = next((m for m in room.get("messages") or [] if m["id"] == root_id), None)
+            if root is None:
+                return
+            for item in root.get("waiting") or []:
+                if item.get("bot_id") == job["bot_id"] and (item.get("ask") or root_id) == job.get("ask"):
+                    item["busy"] = False
+            self._write(data)
+
+    def room_waiting_for(self, bot_id: str) -> list[tuple[str, str]]:
+        """Threads of project rooms where this bot has a mention waiting."""
+        with self.lock:
+            found = []
+            for project_id, room in (self._read().get("rooms") or {}).items():
+                for root in room.get("messages") or []:
+                    if any(w.get("bot_id") == bot_id for w in root.get("waiting") or []):
+                        found.append((project_id, root["id"]))
+            return found
+
     def room_waiting(self, project_id: str, root_id: str) -> bool:
         """True when a thread has an agent answer waiting that nobody is writing yet."""
         with self.lock:
             room = (self._read().get("rooms") or {}).get(project_id) or {}
             root = next((m for m in room.get("messages") or [] if m["id"] == root_id), None)
-            return bool(root and any(not w.get("busy") for w in root.get("waiting") or []))
+            if not root:
+                return False
+            paused = {bot["id"] for bot in self._read()["bots"] if bot.get("paused")}
+            return any(not w.get("busy") and w.get("bot_id") not in paused for w in root.get("waiting") or [])
 
     def room_release_stale(self) -> list[tuple[str, str]]:
         """After a restart, answers left busy are free again. Returns the threads still waiting."""

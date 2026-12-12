@@ -75,6 +75,13 @@
   .bubble:has(+ .model-used) { margin-bottom: 3px; }
   .bubble.reply-error { color: #ff9b8a; font-size: 14px; }
   .queue-mark { color: #9a9a9a; font-size: 12px; white-space: nowrap; }
+  .pause-mark { color: #f5c542; font-size: 12px; white-space: nowrap; flex: none; }
+  /* Pause d'urgence : le bot ne répond plus, ses messages sont gardés jusqu'à la reprise. */
+  #pause-banner { display: none; margin: 10px 16px 0; padding: 10px 12px; border-radius: 12px; background: #2a2110; border: 1px solid #5a4520; color: #f5d99a; font-size: 14px; line-height: 1.4; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #pause-banner.on { display: flex; }
+  #pause-banner .pause-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+  #pause-banner button { border: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255,255,255,.1); color: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+  #pause-banner button:hover { background: rgba(255,255,255,.18); }
   #composer { display: flex; gap: 8px; align-items: center; width: min(760px, calc(100% - 24px)); margin: 0 auto 12px; background: #161616; border-radius: 26px; padding: 6px 8px 6px 14px; }
   #composer input { flex: 1; background: transparent; border: 0; font-size: 16px; padding: 10px 0; }
   #composer input:focus { outline: none; }
@@ -300,6 +307,7 @@
       <button class="head-btn" id="head-new" type="button" hidden>＋ Nouvelle</button>
     </header>
     <div id="spend-banner" role="status" aria-live="polite"></div>
+    <div id="pause-banner" role="status" aria-live="polite"></div>
     <div id="hits">
       <span class="grow" id="hits-label"></span>
       <button id="hits-prev" type="button" aria-label="Résultat précédent">↑</button>
@@ -413,6 +421,42 @@ async function setHidden(bot, hidden) {
   await load();
   if (document.getElementById("find").value.trim()) await runSearch();
   toast(hidden ? "« " + bot.name + " » est caché" : "« " + bot.name + " » est remis");
+}
+function isOwner() { return !studio.me || studio.me === "owner"; }
+function isPausedBot(botId) { const bot = botBy(botId); return !!(bot && bot.paused); }
+const PAUSE_MARK = '<span class="pause-mark" title="En pause">⏸ En pause</span>';
+async function setPaused(bot, paused) {
+  try {
+    const result = await api("/v1/bots/pause", {id: bot.id, paused});
+    if (result.error) { toast(result.error); return; }
+  } catch (problem) {
+    if (problem.message !== "auth") toast(paused ? "Le bot n'a pas pu être mis en pause." : "Le bot n'a pas pu reprendre.");
+    return;
+  }
+  await load();
+  if (view.kind === "chat" && current) {
+    try {
+      const fresh = (await api("/v1/chats?id=" + encodeURIComponent(current.id))).chat;
+      if (fresh && viewing(current.id)) { current = fresh; repaintChat(fresh); chatPrint[fresh.id] = printOf(fresh); if (!paused) watch(fresh.id); }
+    } catch (error) { /* the next poll refreshes the discussion */ }
+  }
+  toast(paused ? "« " + bot.name + " » est en pause" : "« " + bot.name + " » a repris");
+}
+function currentBotId() {
+  if (view.kind === "chat" && current) return current.bot_id || "";
+  if (view.kind === "bot") return view.id || "";
+  return "";
+}
+function paintPauseBanner() {
+  const banner = document.getElementById("pause-banner");
+  const botId = currentBotId();
+  const bot = botId ? botBy(botId) : null;
+  if (!bot || !bot.paused) { banner.className = ""; banner.innerHTML = ""; return; }
+  banner.className = "on";
+  banner.innerHTML = '<span aria-hidden="true">⏸</span><span class="pause-text">Ce bot est en pause. Tes messages sont gardés et seront traités à la reprise.</span>' +
+    (isOwner() ? '<button type="button" data-resume="' + bot.id + '">Reprendre</button>' : "");
+  const button = banner.querySelector("[data-resume]");
+  if (button) button.onclick = async () => { button.disabled = true; try { await setPaused(bot, false); } finally { button.disabled = false; } };
 }
 function letter(name) { return (name || "?").trim().slice(0, 1).toUpperCase(); }
 function avatar(name, paint, icon) {
@@ -812,6 +856,7 @@ function paintSide() {
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
       '<span class="grow">' + escapeHtml(bot.name) + '</span>' +
       (studio.chats.some((chat) => chat.bot_id === bot.id && chat.pending && chat.queue !== "error") ? '<span class="queue-mark" title="En attente de réponse">…</span>' : '') +
+      (bot.paused ? PAUSE_MARK : '') +
       (unread ? '<span class="dot"></span>' : '') +
       spendMark(bot) +
       '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
@@ -822,7 +867,7 @@ function paintSide() {
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
-    (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span><button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
+    (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span>' + (bot.paused ? PAUSE_MARK : '') + '<button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
     projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>' +
@@ -830,7 +875,7 @@ function paintSide() {
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread && !chat.muted ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") + (chat.pending && chat.queue !== "error" ? ' <span class="queue-mark" title="En attente de réponse">…</span>' : chat.queue === "error" ? ' <span class="queue-mark" title="Pas de réponse">!</span>' : "") + (bot && bot.paused ? " " + PAUSE_MARK : "") + (bot ? '<br><span class="muted chat-bot">' + escapeHtml(bot.name) + '</span>' : '') + '</span></button>';
     }).join("") : "");
   bindSide();
 }
@@ -911,6 +956,7 @@ function bindSide() {
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
         {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")},
+        ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
         {label: "Cacher", run: () => setHidden(bot, true)}
       ]);
     });
@@ -962,6 +1008,7 @@ async function showConnectors() {
   closeDrawer();
   current = null;
   view = {kind: "connectors", id: ""};
+  paintPauseBanner();
   document.getElementById("title").textContent = "Connecteurs";
   const data = await api("/v1/connectors");
   log.innerHTML = '<div style="max-width:760px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:10px">' +
@@ -1024,6 +1071,7 @@ async function showLibrary(focusProject) {
   closeDrawer();
   current = null;
   view = {kind: "library", id: ""};
+  paintPauseBanner();
   if (typeof focusProject === "string") libraryFocus = focusProject;
   document.getElementById("title").textContent = "Bibliothèque";
   let library = {projects: []};
@@ -1269,6 +1317,7 @@ function setHeadActions(botId) {
   const chatsBtn = document.getElementById("head-chats");
   const newBtn = document.getElementById("head-new");
   headBot = botId || "";
+  paintPauseBanner();
   if (!headBot) { chatsBtn.hidden = true; newBtn.hidden = true; return; }
   const count = botChats(headBot).filter((chat) => !isBlank(chat) || (current && current.id === chat.id)).length;
   chatsBtn.hidden = false;
@@ -1294,6 +1343,7 @@ function chatRowHtml(chat) {
   return '<button class="row chat-pick' + (here ? " here" : "") + '" data-chat="' + chat.id + '" type="button">' +
     '<span class="grow">' + (chat.pinned ? "★ " : "") + (chat.unread ? "● " : "") + escapeHtml(chat.title || "Nouvelle discussion") +
     (meta ? '<br><span class="muted chat-bot">' + escapeHtml(meta) + '</span>' : '') + '</span>' +
+    (isPausedBot(chat.bot_id) ? PAUSE_MARK : '') +
     (here ? '<span class="muted">ouverte</span>' : '') + '</button>';
 }
 function bindChatRows() {
@@ -1403,12 +1453,22 @@ function queueOf(chat) {
 }
 function printOf(chat) {
   const queue = queueOf(chat);
-  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || ""]), queue.state, queue.error, sending[chat.id] || 0]);
+  return JSON.stringify([(chat.messages || []).map((m) => [m.role, m.text, !!m.pending, m.model || ""]), queue.state, queue.error, sending[chat.id] || 0, isPausedBot(chat.bot_id)]);
 }
 function paintQueue(chat) {
   log.querySelectorAll(".queue-note").forEach((node) => node.remove());
   const queue = queueOf(chat);
   const local = sending[chat.id] || 0;
+  if (isPausedBot(chat.bot_id)) {
+    if (!queue.pending && !local) return;
+    const kept = document.createElement("div");
+    kept.className = "bubble queue-note";
+    kept.setAttribute("role", "status");
+    kept.textContent = "En pause : tes messages sont gardés et seront traités à la reprise.";
+    log.appendChild(kept);
+    log.scrollTop = log.scrollHeight;
+    return;
+  }
   if (queue.state === "error") {
     const div = document.createElement("div");
     div.className = "bubble reply-error queue-note";
@@ -1633,7 +1693,9 @@ function roomMessageHtml(message, agents) {
   let html = '<div class="room-msg" data-room-msg="' + message.id + '">' + roomEntryHtml(message, agents);
   if (thread.length || waiting.length || roomReplyTo === message.id) {
     html += '<div class="room-thread">' + thread.map((item) => "<div>" + roomEntryHtml(item, agents) + "</div>").join("") +
-      waiting.map((item) => '<div class="room-wait" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + escapeHtml(item.name) + " répond…</span></div>").join("");
+      waiting.map((item) => item.paused
+        ? '<div class="room-wait" role="status"><span>⏸</span><span>' + escapeHtml(item.name) + " est en pause · répondra à la reprise</span></div>"
+        : '<div class="room-wait" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + escapeHtml(item.name) + " répond…</span></div>").join("");
     if (roomReplyTo === message.id) {
       html += '<form class="room-reply-form" data-reply-form="' + message.id + '"><input maxlength="8000" placeholder="Répondre dans le fil (@ pour un agent)" autocomplete="off" aria-label="Répondre dans le fil">' +
         '<button type="submit" aria-label="Envoyer la réponse">↑</button><button type="button" class="cancel" data-reply-cancel aria-label="Annuler">✕</button></form>';
@@ -2026,6 +2088,7 @@ async function pollStudio() {
     studio = data;
     paintSide();
     paintSpendBanner();
+    paintPauseBanner();
     if (spendingBot && document.activeElement !== document.getElementById("spend-limit")) paintSpendDialog();
     await handleReplies(data, false);
     paintBadge();
@@ -2058,6 +2121,7 @@ async function load() {
   studio = await api("/v1/studio");
   paintSide();
   paintSpendBanner();
+  paintPauseBanner();
   await handleReplies(studio, !notifyStarted);
   notifyStarted = true;
   paintBadge();

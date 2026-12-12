@@ -43,7 +43,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Un projet où les humains et les agents sont dans la même pièce, comme Buzz : on mentionne un agent, il répond dans le fil, tout le monde voit le travail.
 - [x] Notification quand une réponse arrive et que la page n'est pas ouverte.
 - [x] Avertissement quand un bot dépense trop.
-- [ ] Pause d'urgence du bot.
+- [x] Pause d'urgence du bot.
 - [ ] Les machines se déclarent, et une machine éteinte ne bloque pas les autres.
 - [ ] Un Linux séparé par agent sur le Spark, sans toucher à Megatron.
 

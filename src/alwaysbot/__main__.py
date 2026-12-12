@@ -86,10 +86,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
 
     def improve_pending() -> None:
         for item in offline.take_to_improve():
+            thread = str(item.get("thread") or "")
+            if studio.chat_paused(thread):
+                offline.release(item["id"])  # the bot is paused: improved later, on resume
+                continue
             try:
-                cloud = bot.chat(item["text"], studio.bot_brief(str(item.get("thread") or "")))
-                note_spend(studio.bot_of_chat(str(item.get("thread") or "")), cloud)
+                cloud = bot.chat(item["text"], studio.bot_brief(thread))
+                note_spend(studio.bot_of_chat(thread), cloud)
             except ProviderError:
+                offline.release(item["id"])
+                continue
+            if studio.chat_paused(thread):
                 offline.release(item["id"])
                 continue
             offline.finish_improvement(item["id"], cloud)
@@ -114,6 +121,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
         the reply in progress is dropped and the model is asked again with all of them.
         """
         while True:
+            if studio.chat_paused(chat_id):
+                studio.unclaim(chat_id)  # paused: the messages stay waiting until the resume
+                return
             history, texts = studio.batch(chat_id)
             if not texts:
                 return
@@ -122,6 +132,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 reply = bot.chat(batch_text(texts), brief, history)
                 note_spend(studio.bot_of_chat(chat_id), reply)
             except ProviderError as exc:
+                if studio.chat_paused(chat_id):
+                    studio.unclaim(chat_id)
+                    return
                 _history, latest = studio.batch(chat_id)
                 if len(latest) != len(texts):
                     continue
@@ -129,6 +142,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             except Exception as exc:  # keep the messages, show what happened
                 studio.fail_batch(chat_id, str(exc) or exc.__class__.__name__)
+                return
+            if studio.chat_paused(chat_id):
+                studio.unclaim(chat_id)  # paused while answering: this reply is not written
                 return
             if studio.finish_batch(chat_id, len(texts), reply, getattr(reply, "model", "")):
                 inbox.touch(chat_id, texts[-1][:80], int(time.time()))
@@ -161,8 +177,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     brief, history, question = studio.room_context(project_id, root_id, job)
                     reply = bot.chat(question, brief, history)
                     note_spend(str(job.get("bot_id") or ""), reply)
+                    if studio.bot_paused(str(job.get("bot_id") or "")):
+                        studio.room_hold(project_id, root_id, job)  # paused while answering: not written
+                        continue
                     studio.room_answer(project_id, root_id, job, str(reply), getattr(reply, "model", ""))
                 except Exception as exc:  # the mention stays visible, with what went wrong
+                    if studio.bot_paused(str(job.get("bot_id") or "")):
+                        studio.room_hold(project_id, root_id, job)
+                        continue
                     studio.room_answer(
                         project_id, root_id, job,
                         "Pas de réponse : " + (str(exc) or exc.__class__.__name__), "", error=True,
@@ -599,6 +621,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         self._send(400, {"error": str(exc)})
                         return
                     self._send(200, {"bot": saved})
+                    return
+                if path == "/v1/bots/pause":
+                    paused = bool(body.get("paused"))
+                    try:
+                        paused_bot = studio.pause_bot(str(body.get("id") or ""), paused)
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    if not paused:
+                        # Resume: the waiting messages and room mentions of this bot are answered as usual.
+                        for waiting_chat in studio.waiting_chats(paused_bot["id"]):
+                            kick(waiting_chat)
+                        for project_id, root_id in studio.room_waiting_for(paused_bot["id"]):
+                            kick_room(project_id, [root_id])
+                        threading.Thread(target=improve_pending, daemon=True).start()
+                    self._send(200, {"bot": paused_bot})
                     return
                 if path == "/v1/bots/hide":
                     try:
