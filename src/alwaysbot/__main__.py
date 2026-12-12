@@ -147,14 +147,29 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             try:
                 if path == "/v1/bots":
-                    self._send(200, {"bot": studio.add_bot(str(body.get("name") or ""), str(body.get("role") or ""), str(body.get("color") or ""))})
+                    self._send(200, {"bot": studio.add_bot(str(body.get("name") or ""), str(body.get("role") or ""), str(body.get("color") or ""), str(body.get("icon") or ""))})
                     return
                 if path == "/v1/bots/pin":
                     studio.pin_bot(str(body.get("id") or ""), bool(body.get("pinned")))
                     self._send(200, studio.view())
                     return
                 if path == "/v1/projects":
-                    self._send(200, {"project": studio.add_project(str(body.get("name") or ""))})
+                    self._send(200, {"project": studio.add_project(str(body.get("name") or ""), str(body.get("icon") or "▣"))})
+                    return
+                if path == "/v1/items/move":
+                    studio.move(str(body.get("kind") or ""), str(body.get("id") or ""), int(body.get("direction") or -1))
+                    self._send(200, studio.view())
+                    return
+                if path == "/v1/items/pin":
+                    studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
+                    self._send(200, studio.view())
+                    return
+                if path == "/v1/memory":
+                    self._send(200, {"memory": studio.remember(str(body.get("bot_id") or ""), str(body.get("text") or ""))})
+                    return
+                if path == "/v1/chats/unread":
+                    studio.mark_unread(str(body.get("id") or ""))
+                    self._send(200, {"ok": True})
                     return
                 if path == "/v1/chats":
                     self._send(200, {"chat": studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))})

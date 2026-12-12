@@ -30,3 +30,18 @@ class StudioTests(unittest.TestCase):
             self.assertTrue(stored["unread"])
             studio.mark_read(chat["id"])
             self.assertFalse(studio.chat(chat["id"])["unread"])
+
+    def test_move_pin_and_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            studio = Studio(Path(tmp) / "studio.json")
+            first = studio.add_project("A")
+            second = studio.add_project("B")
+            studio.move("project", second["id"], -1)
+            names = [item["name"] for item in studio.view()["projects"]]
+            self.assertEqual(names[0], "B")
+            studio.pin("project", first["id"], True)
+            self.assertEqual(studio.view()["projects"][0]["name"], "A")
+            bot = studio.add_bot("Dylan", "App", "#f25c8a", "📦")
+            self.assertEqual(bot["icon"], "📦")
+            self.assertEqual(studio.remember(bot["id"], "Le cabinet est à Uccle"), ["Le cabinet est à Uccle"])
+            self.assertTrue((Path(tmp) / bot["home"]).is_dir())

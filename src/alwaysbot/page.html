@@ -50,7 +50,9 @@
   #swatches { display: flex; gap: 8px; flex-wrap: wrap; }
   .swatch { width: 28px; height: 28px; border-radius: 8px; border: 2px solid transparent; }
   .swatch.on { border-color: #fff; }
-  .primary { background: #f3f3f3; color: #000; border: 0; border-radius: 999px; padding: 10px 14px; }
+  #pop { display: none; position: fixed; z-index: 6; background: #161616; border: 1px solid #333; border-radius: 12px; min-width: 180px; padding: 6px; }
+  #pop.on { display: grid; }
+  #pop button { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 10px 12px; }
   @media (max-width: 800px) {
     aside { position: fixed; inset: 0 auto 0 0; z-index: 3; transform: translateX(-105%); transition: transform .18s ease; }
     aside.on { transform: none; }
@@ -90,11 +92,12 @@
     </form>
   </main>
 </div>
-<div id="modal">
+<div id="pop"></div>
   <form id="create">
     <h1 id="modal-title">Nouveau</h1>
     <input id="modal-name" placeholder="Nom" autocomplete="off">
     <input id="modal-role" placeholder="Rôle" autocomplete="off">
+    <input id="modal-icon" placeholder="Icône, un emoji" maxlength="4" autocomplete="off">
     <div id="swatches"></div>
     <button class="primary" type="submit">Créer</button>
   </form>
@@ -121,9 +124,21 @@ function showLogin() {
 function closeDrawer() { drawer.classList.remove("on"); shade.classList.remove("on"); }
 function botBy(id) { return studio.bots.find((bot) => bot.id === id); }
 function letter(name) { return (name || "?").trim().slice(0, 1).toUpperCase(); }
-function avatar(name, paint) {
-  return '<span class="avatar" style="background:' + paint + '">' + letter(name) + '</span>';
+function avatar(name, paint, icon) {
+  return '<span class="avatar" style="background:' + paint + '">' + (icon || letter(name)) + '</span>';
 }
+function hidePop() { document.getElementById("pop").className = ""; }
+function showPop(event, actions) {
+  event.preventDefault();
+  event.stopPropagation();
+  const pop = document.getElementById("pop");
+  pop.innerHTML = actions.map((action, index) => '<button type="button" data-i="' + index + '">' + action.label + '</button>').join("");
+  pop.className = "on";
+  pop.style.left = Math.min(event.clientX, window.innerWidth - 200) + "px";
+  pop.style.top = Math.min(event.clientY, window.innerHeight - 220) + "px";
+  pop.querySelectorAll("button").forEach((button) => { button.onclick = () => { hidePop(); actions[button.dataset.i].run(); }; });
+}
+document.addEventListener("click", hidePop);
 function paintSide() {
   const q = document.getElementById("find").value.trim().toLowerCase();
   const bots = studio.bots.filter((bot) => bot.name.toLowerCase().includes(q));
@@ -131,7 +146,7 @@ function paintSide() {
   const chats = studio.chats.filter((chat) => (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
   const botRow = (bot) => {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread);
-    return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color) +
+    return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
       '<span class="grow">' + bot.name + '</span>' +
       (unread ? '<span class="dot"></span>' : '') +
       '<button class="pin" data-pin="' + bot.id + '" type="button">' + (bot.pinned ? "★" : "☆") + '</button></div>';
@@ -142,11 +157,11 @@ function paintSide() {
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
-    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">▣</span><span class="grow">' + project.name + '</span></button>').join("") +
+    projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + project.name + '</span></button>').join("") +
     '<button class="new" id="new-project" type="button">+ Nouveau projet</button>' +
     (chats.length ? '<div class="section">Discussions</div>' + chats.map((chat) => {
       const bot = botBy(chat.bot_id);
-      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444") + '<span class="grow">' + (chat.title || "Nouvelle discussion") + '</span></button>';
+      return '<button class="row" data-chat="' + chat.id + '">' + avatar(bot ? bot.name : "?", bot ? bot.color : "#444", bot && bot.icon) + '<span class="grow">' + (chat.unread ? "● " : "") + (chat.title || "Nouvelle discussion") + '</span></button>';
     }).join("") : "");
   document.getElementById("new-chat").onclick = () => openNewChat();
   document.getElementById("open-library").onclick = showLibrary;
@@ -162,6 +177,38 @@ function paintSide() {
     };
   });
   document.querySelectorAll("[data-project]").forEach((row) => { row.onclick = () => openProject(row.dataset.project); });
+  document.querySelectorAll("[data-bot]").forEach((row) => {
+    row.oncontextmenu = (event) => {
+      const bot = botBy(row.dataset.bot);
+      showPop(event, [
+        {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
+        {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
+        {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
+        {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")}
+      ]);
+    };
+  });
+  document.querySelectorAll("[data-project]").forEach((row) => {
+    row.oncontextmenu = (event) => {
+      const project = studio.projects.find((item) => item.id === row.dataset.project);
+      showPop(event, [
+        {label: project.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "project", id: project.id, pinned: !project.pinned}); await load(); }},
+        {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "project", id: project.id, direction: -1}); await load(); }}
+      ]);
+    };
+  });
+  document.querySelectorAll("[data-chat]").forEach((row) => {
+    row.oncontextmenu = (event) => {
+      const chat = studio.chats.find((item) => item.id === row.dataset.chat);
+      showPop(event, [
+        {label: chat.unread ? "Marquer comme lu" : "Marquer comme non lu", run: async () => {
+          if (chat.unread) await api("/v1/chats/read", {id: chat.id});
+          else await api("/v1/chats/unread", {id: chat.id});
+          await load();
+        }}
+      ]);
+    };
+  });
   document.querySelectorAll("[data-chat]").forEach((row) => { row.onclick = () => openChat(row.dataset.chat); });
 }
 function showEmpty(title, note) {
@@ -236,6 +283,8 @@ function openCreate(kind) {
   color = studio.colors[0] || "#7c5cff";
   document.getElementById("modal-title").textContent = kind === "bot" ? "Nouveau bot" : "Nouveau projet";
   document.getElementById("modal-role").style.display = kind === "bot" ? "block" : "none";
+  document.getElementById("modal-icon").style.display = "block";
+  document.getElementById("modal-icon").value = kind === "bot" ? (studio.icons || ["🤖"])[0] : "▣";
   document.getElementById("swatches").style.display = kind === "bot" ? "flex" : "none";
   document.getElementById("modal-name").value = "";
   document.getElementById("modal-role").value = "";
@@ -254,8 +303,8 @@ document.getElementById("create").onsubmit = async (event) => {
   event.preventDefault();
   const name = document.getElementById("modal-name").value.trim();
   if (!name) return;
-  if (creating === "bot") await api("/v1/bots", {name, role: document.getElementById("modal-role").value, color});
-  else await api("/v1/projects", {name});
+  if (creating === "bot") await api("/v1/bots", {name, role: document.getElementById("modal-role").value, color, icon: document.getElementById("modal-icon").value});
+  else await api("/v1/projects", {name, icon: document.getElementById("modal-icon").value});
   document.getElementById("modal").className = "";
   await load();
 };
