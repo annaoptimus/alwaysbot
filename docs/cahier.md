@@ -10,7 +10,7 @@ Les machines du projet : le PC Windows déjà en route, le Spark 128 Go réserv�
 
 Les modèles se branchent comme sur Hermes : MiniMax d'abord parce que l'abonnement est là, puis DeepSeek, et les autres qu'on ajoutera, Qwen, Xiaomi, Z.ai, Claude, GPT. Plusieurs modèles par bot, avec une stratégie. Le préfixe stable reste en cache pour payer moins de tokens. La mémoire s'organise, et on doit pouvoir la voir.
 
-L'écran ressemble à Grok, pas à une page de réglages. Liste à gauche, discussion au centre, lisible sur le téléphone. Bots avec icônes, projets, discussions, épingler, monter, non-lu, clic droit. Pas de Kanban sur l'accueil. On ajoute les fonctions une par une, et chacune doit marcher.
+L'écran ressemble à Grok, pas à une page de réglages. Liste à gauche, discussion au centre, lisible sur le téléphone. Bots avec icônes, projets, discussions, épingler, monter, non-lu, clic droit. Pas de Kanban sur l'accueil. On ajoute les fonctions une par une, et chacune doit marcher. Le design doit dépasser Grok et Mausbot en finition : typographie soignée, contrastes propres, espacements équilibrés, menus nets, transitions discrètes, bureau et téléphone irréprochables.
 
 Plusieurs messages envoyés avant la réponse sont gardés et traités ensemble, comme Grok le fait mieux qu'OpenClaw. Hors ligne, en avion : demander avant d'envoyer, répondre seulement sur l'appareil, ou répondre ici puis améliorer au retour et dire ce qui a changé.
 
@@ -61,6 +61,8 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Diagnostic automatique : un bot en panne est signalé, un autre peut le relancer.
 - [x] Vault : les secrets ne vont ni dans le prompt, ni dans une sauvegarde en clair.
 - [ ] Sauvegarde régulière, et restauration.
+- [ ] Coffre de photos et fichiers confidentiels : chiffrés dans le coffre, visibles seulement par le propriétaire, jamais en clair dans les sauvegardes ni envoyés au modèle par erreur.
+- [ ] Refonte du design et de l'ergonomie : dépasser Grok et Mausbot en finition visuelle, typographie, espacements, contrastes, animations discrètes, barre latérale, menus et saisie, tout en restant simple, sombre et irréprochable sur téléphone.
 - [ ] Journal : invitations, dépenses, envois.
 - [ ] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
 - [ ] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
