@@ -70,7 +70,8 @@ TOOL_SPECS = [
 ]
 
 
-def execute(name: str, args: dict, workspace: Path, memory=None) -> str:
+def execute(name: str, args: dict, workspace: Path, memory=None, runner=None) -> str:
+    """runner, when given, runs shell commands inside the agent's own separate Linux."""
     workspace.mkdir(parents=True, exist_ok=True)
     if name == "list_dir":
         folder = resolve_inside(workspace, str(args.get("path") or "."))
@@ -92,6 +93,8 @@ def execute(name: str, args: dict, workspace: Path, memory=None) -> str:
         command = str(args.get("command") or "").strip()
         if not command:
             return "missing command"
+        if runner is not None:
+            return runner(command)
         try:
             done = subprocess.run(
                 command,

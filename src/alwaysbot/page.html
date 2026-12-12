@@ -290,6 +290,23 @@
   #spend input:focus { outline: none; border-color: #666; }
   #spend-error { margin: 0; color: #ff8a8a; font-size: 14px; }
   #spend-error:empty { display: none; }
+  #linux { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 7; place-items: center; padding: 16px; }
+  #linux.on { display: grid; }
+  #linux .box { width: min(460px, 100%); background: #141414; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; display: grid; gap: 10px; max-height: calc(100dvh - 32px); overflow: auto; }
+  #linux h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+  #linux .hint { margin: 0; color: #9a9a9a; font-size: 13px; line-height: 1.4; }
+  #linux-state { margin: 0; padding: 10px 12px; border-radius: 10px; background: #0f0f0f; border: 1px solid #2a2a2a; font-size: 14px; line-height: 1.45; }
+  #linux-state.ready { border-color: #245c3f; color: #9be3bd; }
+  #linux-state.warn { border-color: #5a4520; color: #f5d99a; }
+  #linux-details { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13.5px; }
+  #linux-details dt { color: #9a9a9a; }
+  #linux-details dd { margin: 0; overflow-wrap: anywhere; }
+  #linux-details:empty { display: none; }
+  #linux-check { margin: 0; padding: 10px 12px; border-radius: 10px; background: #0b0b0b; border: 1px solid #2a2a2a; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #linux-check:empty { display: none; }
+  #linux-error { margin: 0; color: #ff8a8a; font-size: 14px; }
+  #linux-error:empty { display: none; }
+  #linux .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 </style>
 </head>
 <body>
@@ -380,6 +397,21 @@
       <button class="primary" id="spend-save" type="submit">Enregistrer</button>
     </div>
   </form>
+</div>
+<div id="linux">
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="linux-title">
+    <h1 id="linux-title">Dossier de l'agent</h1>
+    <p id="linux-state">Chargement…</p>
+    <dl id="linux-details"></dl>
+    <pre id="linux-check"></pre>
+    <p class="hint" id="linux-hint"></p>
+    <p id="linux-error"></p>
+    <div class="actions">
+      <button type="button" id="linux-close">Fermer</button>
+      <button type="button" id="linux-prepare">Préparer son Linux</button>
+      <button class="primary" type="button" id="linux-verify">Vérifier</button>
+    </div>
+  </div>
 </div>
 <div id="modal">
   <form id="create">
@@ -506,6 +538,103 @@ document.addEventListener("keydown", (event) => {
 });
 window.addEventListener("resize", hidePop);
 document.getElementById("side").addEventListener("scroll", hidePop);
+let linuxBot = null;
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + " o";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(".", ",") + " Ko";
+  return (n / 1024 / 1024).toFixed(1).replace(".", ",") + " Mo";
+}
+function paintLinux(info) {
+  const state = document.getElementById("linux-state");
+  const details = document.getElementById("linux-details");
+  const hint = document.getElementById("linux-hint");
+  const prepare = document.getElementById("linux-prepare");
+  const verify = document.getElementById("linux-verify");
+  state.className = "";
+  details.innerHTML = "";
+  prepare.hidden = true;
+  verify.hidden = true;
+  const rows = [];
+  if (info.state === "ready") {
+    state.className = "ready";
+    state.textContent = "Son Linux séparé est prêt. Ses commandes y tournent, dans son propre dossier.";
+    verify.hidden = false;
+  } else if (info.state === "not_prepared") {
+    state.textContent = "Son Linux séparé n'est pas encore préparé. Il le sera à sa première commande, ou maintenant avec le bouton.";
+    prepare.hidden = false;
+  } else if (info.state === "windows") {
+    state.className = "warn";
+    state.textContent = "Le Linux séparé vient sur Ubuntu, pas sur ce Windows. Ici, l'agent garde son dossier propre.";
+  } else {
+    state.className = "warn";
+    state.textContent = "Linux séparé indisponible sur cette machine" + (info.reason ? " : " + info.reason : ".");
+  }
+  rows.push(["Dossier", info.folder || ""]);
+  if (info.state === "ready" || info.state === "not_prepared") {
+    rows.push(["Son Linux", info.linux_folder || ""]);
+    rows.push(["Nom de sa machine", info.hostname || ""]);
+    rows.push(["Fichiers", (info.files || 0) + (info.files > 1 ? " fichiers, " : " fichier, ") + fmtBytes(info.bytes)]);
+    rows.push(["Mémoire au plus", (info.memory_limit_mb || 0) + " Mo par commande"]);
+    if (info.commands) rows.push(["Commandes lancées", String(info.commands)]);
+  }
+  details.innerHTML = rows.map(([k, v]) => "<dt>" + escapeHtml(k) + "</dt><dd>" + escapeHtml(v) + "</dd>").join("");
+  hint.textContent = info.state === "windows" ? "" : "Il ne voit ni le dossier des autres agents, ni celui de Megatron, ni les clés d'AlwaysBot. Pas de réseau, pas de GPU.";
+  const check = document.getElementById("linux-check");
+  if (info.check !== undefined) check.textContent = String(info.check).replace(/^exit 0\n/, "");
+}
+async function openLinux(botId) {
+  const bot = botBy(botId);
+  if (!bot) return;
+  linuxBot = bot.id;
+  document.getElementById("linux-title").textContent = "Dossier de " + bot.name;
+  document.getElementById("linux-state").className = "";
+  document.getElementById("linux-state").textContent = "Chargement…";
+  document.getElementById("linux-details").innerHTML = "";
+  document.getElementById("linux-check").textContent = "";
+  document.getElementById("linux-hint").textContent = "";
+  document.getElementById("linux-error").textContent = "";
+  document.getElementById("linux-prepare").hidden = true;
+  document.getElementById("linux-verify").hidden = true;
+  document.getElementById("linux").className = "on";
+  try {
+    const info = await api("/v1/bots/linux?id=" + encodeURIComponent(bot.id));
+    if (linuxBot !== bot.id) return;
+    if (info.error) { document.getElementById("linux-error").textContent = info.error; document.getElementById("linux-state").textContent = ""; return; }
+    paintLinux(info);
+  } catch (problem) {
+    if (problem.message !== "auth") document.getElementById("linux-error").textContent = "Impossible de lire l'état du dossier. Réessaie.";
+  }
+}
+function closeLinux() {
+  document.getElementById("linux").className = "";
+  linuxBot = null;
+}
+async function linuxAction(action) {
+  if (!linuxBot) return;
+  const id = linuxBot;
+  const error = document.getElementById("linux-error");
+  error.textContent = "";
+  const buttons = [document.getElementById("linux-prepare"), document.getElementById("linux-verify")];
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const info = await api("/v1/bots/linux", {id, action});
+    if (linuxBot !== id) return;
+    if (info.error) { error.textContent = info.error; return; }
+    paintLinux(info);
+  } catch (problem) {
+    if (problem.message !== "auth") error.textContent = "Ça n'a pas marché. Réessaie.";
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+document.getElementById("linux-close").onclick = closeLinux;
+document.getElementById("linux").onclick = (event) => { if (event.target.id === "linux") closeLinux(); };
+document.getElementById("linux-prepare").onclick = () => linuxAction("prepare");
+document.getElementById("linux-verify").onclick = () => linuxAction("check");
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("linux").className === "on") closeLinux();
+});
 let instructing = null;
 function instrCount() {
   const text = document.getElementById("instr-text").value;
@@ -971,7 +1100,7 @@ function bindSide() {
         {label: "Instructions", run: () => openInstructions(bot.id)},
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
-        {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")},
+        {label: "Dossier de l'agent", run: () => openLinux(bot.id)},
         ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
         {label: "Cacher", run: () => setHidden(bot, true)}
       ]);

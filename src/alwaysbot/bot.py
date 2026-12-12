@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from alwaysbot.config import load_config, route_targets
 from alwaysbot.memory import Memory
 from alwaysbot.provider import complete, model_label, start_meter, take_meter
+from alwaysbot.linux_env import LinuxEnvs
 from alwaysbot.tools import TOOL_SPECS, execute
 
 class Reply(str):
@@ -42,6 +44,9 @@ class Bot:
         if not tools_path.read_text(encoding="utf-8").strip():
             self.memory.write_stable("tools.md", TOOL_GUIDE)
         self._post = post
+        # Un Linux séparé par agent : each studio bot runs its commands in its own Linux, on Ubuntu.
+        self.linux = LinuxEnvs(self.home)
+        self._agent = threading.local()
 
     @staticmethod
     def _with_brief(messages: list[dict], brief: str) -> list[dict]:
@@ -61,13 +66,35 @@ class Bot:
             return self.memory.messages(text)
         return self.memory.messages(text, turns=history)
 
-    def chat(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
+    def _linux_agent(self) -> str:
+        """The studio bot whose own Linux is used for this reply, or '' for the shared workspace."""
+        agent = getattr(self._agent, "id", "")
+        if not agent:
+            return ""
+        try:
+            ok, _reason = self.linux.probe()
+            if not ok:
+                return ""
+            self.linux.agent_dir(agent)
+        except (OSError, ValueError):
+            return ""
+        return agent
+
+    def _enter(self, agent_id: str) -> str:
+        previous = getattr(self._agent, "id", "")
+        self._agent.id = str(agent_id or "")
+        return previous
+
+    def chat(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
+        previous = self._enter(agent_id)
         start_meter()
         try:
             reply = self._chat(text, brief, history)
         except BaseException:
             take_meter()
             raise
+        finally:
+            self._agent.id = previous
         reply.usage = take_meter()
         return reply
 
@@ -96,7 +123,15 @@ class Bot:
                         args = {}
                 else:
                     args = raw_args
-                result = execute(name, args, self.workspace, self.memory)
+                agent = self._linux_agent()
+                if agent:
+                    self.linux.prepare(agent)
+                    result = execute(
+                        name, args, self.linux.linux_dir(agent), self.memory,
+                        runner=lambda command, agent=agent: self.linux.run(agent, command),
+                    )
+                else:
+                    result = execute(name, args, self.workspace, self.memory)
                 messages.append(
                     {
                         "role": "tool",
@@ -112,7 +147,7 @@ class Bot:
             self.memory.add_turn("assistant", reply)
         return reply
 
-    def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None) -> "Reply":
+    def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
         """Answer without the online model, from memory on this device."""
         local = (self.config.get("routing") or {}).get("local")
         if isinstance(local, dict) and local.get("base_url") and local.get("model"):

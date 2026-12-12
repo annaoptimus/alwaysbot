@@ -18,3 +18,14 @@ Les 128 Go sont une seule mémoire, CPU et GPU ensemble. Si Megatron et AlwaysBo
 ## Le reste du projet
 
 Ce qu'on installe sur le PC Windows doit avoir le même chemin sur le Spark. Le Spark est Ubuntu : on utilise `install.sh`, pas le script Windows. Le comportement du bot est le même.
+
+## Un Linux séparé par agent
+
+Sur Ubuntu et le Spark, chaque agent a son propre Linux, dans `agents/<id>/linux` sous le dossier d'AlwaysBot. Ses commandes et ses fichiers y tournent, monté sur `/workspace`, avec le nom de machine `alwaysbot-<id>`.
+
+- Il ne voit ni le dossier des autres agents, ni celui de Megatron, ni les clés d'AlwaysBot. Le système est en lecture seule.
+- Pas de réseau, donc il ne joint pas le port de Megatron. Pas de GPU. 2 Go de mémoire au plus par commande, 20 secondes au plus.
+- Rien n'est lancé hors du dossier d'AlwaysBot : aucun conteneur, compte ou port de Megatron n'est touché.
+- Clic droit sur un bot, « Dossier de l'agent » : l'état de son Linux, « Préparer son Linux », « Vérifier ».
+- Il faut `bubblewrap` (`sudo apt install bubblewrap` ; l'image Docker l'installe). Si la machine ne permet pas d'isoler, la fenêtre le dit, et les commandes ne repartent pas sur la machine elle-même.
+- Sur Windows, rien ne change : le Linux séparé vient sur Ubuntu.

@@ -110,7 +110,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 offline.release(item["id"])  # the bot is paused: improved later, on resume
                 continue
             try:
-                cloud = bot.chat(item["text"], studio.bot_brief(thread))
+                cloud = bot.chat(item["text"], studio.bot_brief(thread), agent_id=studio.bot_of_chat(thread))
                 note_spend(studio.bot_of_chat(thread), cloud)
             except ProviderError:
                 offline.release(item["id"])
@@ -148,7 +148,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             brief = studio.bot_brief(chat_id)
             try:
-                reply = bot.chat(batch_text(texts), brief, history)
+                reply = bot.chat(batch_text(texts), brief, history, agent_id=studio.bot_of_chat(chat_id))
                 note_spend(studio.bot_of_chat(chat_id), reply)
             except ProviderError as exc:
                 if studio.chat_paused(chat_id):
@@ -194,7 +194,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     return
                 try:
                     brief, history, question = studio.room_context(project_id, root_id, job)
-                    reply = bot.chat(question, brief, history)
+                    reply = bot.chat(question, brief, history, agent_id=str(job.get("bot_id") or ""))
                     note_spend(str(job.get("bot_id") or ""), reply)
                     if studio.bot_paused(str(job.get("bot_id") or "")):
                         studio.room_hold(project_id, root_id, job)  # paused while answering: not written
@@ -414,6 +414,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 return
             if path == "/v1/hosts":
                 self._send(200, pool.view())
+                return
+            if path == "/v1/bots/linux":
+                # Un Linux séparé par agent : where this agent's own Linux stands.
+                bot_id = (parse_qs(query).get("id") or [""])[0]
+                if not studio.has_bot(bot_id):
+                    self._send(404, {"error": "Ce bot n'existe plus."})
+                    return
+                try:
+                    self._send(200, bot.linux.status(bot_id))
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
                 return
             if path.startswith("/v1/connectors/") and path.endswith("/start"):
                 service = path[len("/v1/connectors/"):-len("/start")]
@@ -695,6 +706,22 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         threading.Thread(target=improve_pending, daemon=True).start()
                     self._send(200, {"bot": paused_bot})
                     return
+                if path == "/v1/bots/linux":
+                    bot_id = str(body.get("id") or "")
+                    if not studio.has_bot(bot_id):
+                        self._send(404, {"error": "Ce bot n'existe plus."})
+                        return
+                    action = str(body.get("action") or "prepare")
+                    try:
+                        if action == "check":
+                            self._send(200, bot.linux.check(bot_id))
+                        elif action == "prepare":
+                            self._send(200, bot.linux.prepare(bot_id))
+                        else:
+                            self._send(400, {"error": "Action inconnue."})
+                    except ValueError as exc:
+                        self._send(400, {"error": str(exc)})
+                    return
                 if path == "/v1/bots/hide":
                     try:
                         hidden_bot = studio.hide_bot(str(body.get("id") or ""), bool(body.get("hidden")))
@@ -820,7 +847,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             offline.enqueue(text, thread)
                             self._send(200, {"status": "waiting", "reply": "Message gardé. On te demandera de l'envoyer au retour du réseau."})
                             return
-                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")))
+                        local_reply = bot.reply_local(text, studio.bot_brief(str(body.get("chat_id") or "")), studio.history(str(body.get("chat_id") or "")), agent_id=studio.bot_of_chat(str(body.get("chat_id") or "")))
                         offline.enqueue(text, thread, local_reply)
                         chat_id = str(body.get("chat_id") or "")
                         if chat_id:
@@ -836,7 +863,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         kick(chat_id)
                         self._send(200, {"status": "queued", "chat": studio.chat_view(chat_id) or chat, "offline": offline.state()})
                         return
-                    reply = bot.chat(text, studio.bot_brief(chat_id), studio.history(chat_id))
+                    reply = bot.chat(text, studio.bot_brief(chat_id), studio.history(chat_id), agent_id=studio.bot_of_chat(chat_id))
                     if chat_id:
                         note_spend(studio.bot_of_chat(chat_id), reply)
                     inbox.touch(thread, text[:80], int(time.time()))
@@ -865,7 +892,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                     threads = {str(item.get("thread") or "") for item in waiting}
                     only_thread = next(iter(threads)) if len(threads) == 1 else ""
                     brief = studio.bot_brief(only_thread) if only_thread else ""
-                    reply = bot.chat(text, brief)
+                    reply = bot.chat(text, brief, agent_id=studio.bot_of_chat(only_thread) if only_thread else "")
                     if only_thread:
                         note_spend(studio.bot_of_chat(only_thread), reply)
                     self._send(200, {"reply": reply, "sent": len(waiting)})

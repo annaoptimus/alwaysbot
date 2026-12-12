@@ -243,6 +243,9 @@ class Studio:
             "level": level,
         }
 
+    def has_bot(self, bot_id: str) -> bool:
+        return any(bot["id"] == bot_id for bot in self._read()["bots"])
+
     def bot_of_chat(self, chat_id: str) -> str:
         chat = self.chat(chat_id)
         return str(chat.get("bot_id") or "") if chat else ""
