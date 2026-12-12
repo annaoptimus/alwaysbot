@@ -435,6 +435,50 @@
   #linux-error { margin: 0; color: #ff8a8a; font-size: 14px; }
   #linux-error:empty { display: none; }
   #linux .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  /* Web : le bot navigue, l'humain voit la page et peut prendre la main. */
+  #web { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.62); z-index: 9; place-items: center; padding: 16px; }
+  #web.on { display: grid; }
+  #web-box { width: min(760px, 100%); max-height: min(92dvh, 960px); background: #16161a; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+  .web-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .web-head h1 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .web-head button { border: 0; background: #222228; color: #f4f4f5; border-radius: 999px; width: 36px; height: 36px; flex: none; font-size: 18px; }
+  .web-head button:hover { background: #2c2c34; }
+  .web-body { padding: 14px 16px 18px; overflow: auto; min-height: 0; display: grid; gap: 12px; align-content: start; }
+  .web-state { margin: 0; padding: 10px 12px; border-radius: 12px; background: #101014; border: 1px solid rgba(255,255,255,.08); font-size: 14.5px; line-height: 1.45; }
+  .web-state.human { border-color: #3d4d7a; }
+  .web-state.stopped { border-color: #6a2e28; color: #ffb4aa; }
+  .web-limits { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .web-url { margin: 0; padding: 10px 12px; border-radius: 12px; background: #0e0e12; border: 1px solid rgba(255,255,255,.08); font-family: var(--mono); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .web-url:empty { display: none; }
+  .web-page { margin: 0; padding: 12px 14px; border-radius: 14px; background: #101014; border: 1px solid rgba(255,255,255,.08); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.55; max-height: 32dvh; overflow: auto; }
+  .web-title { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+  .web-kicker { margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+  .web-links, .web-fields, .web-steps { display: grid; gap: 8px; }
+  .web-link, .web-field { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .web-link span, .web-field span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.4; }
+  .web-form { display: grid; gap: 8px; }
+  .web-line { display: flex; flex-wrap: wrap; gap: 8px; }
+  .web-line input, .web-field input, #web-value, #web-field { flex: 1 1 180px; min-width: 0; width: 100%; background: #0e0e12; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 10px 12px; font-size: 16px; }
+  .web-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .web-actions button, .web-form button, .web-link button, .web-field button { min-height: 40px; border-radius: 999px; padding: 8px 14px; }
+  .web-steps { list-style: none; margin: 0; padding: 0; }
+  .web-steps li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 12px; background: #101014; border: 1px solid rgba(255,255,255,.06); }
+  .web-steps .when { color: var(--muted); font-size: 12.5px; }
+  .web-steps .sum { font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .web-steps .fail .sum { color: #ffb4aa; }
+  .web-steps .addr { color: var(--soft); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  #web-error { margin: 0; color: #ffb4aa; font-size: 14px; line-height: 1.4; }
+  #web-error:empty { display: none; }
+  .web-empty { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+  @media (max-width: 560px) {
+    #web { padding: 0; place-items: stretch; }
+    #web-box { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
+    .web-head { padding-top: calc(12px + env(safe-area-inset-top)); }
+    .web-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .web-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .web-actions button { flex: none; width: 100%; }
+    .web-form button, .web-link button, .web-field button { flex: 0 0 auto; }
+  }
   /* Hors ligne : mode choisi, messages gardés, réponses sur l'appareil, améliorations. */
   #offline-btn { flex: none; border: 1px solid #2c2c2c; background: #141414; color: #cfcfcf; border-radius: 999px; padding: 5px 11px; font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
   #offline-btn:hover, #offline-btn:focus-visible { background: #1e1e1e; color: #f0f0f0; outline: none; }
@@ -968,7 +1012,7 @@
   #login form { display: grid; gap: 10px; }
   #login h1 { font-size: 34px; font-weight: 600; letter-spacing: -.04em; }
   #login .muted { font-size: 15.5px; line-height: 1.55; max-width: 38ch; color: var(--muted); }
-  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #erase-confirm form, #marker-pick .box {
+  #modal form, #rename form, #instr form, #share-box, #spend form, #fault .box, #linux .box, #routines-box, #skills-box, #memory-box, #backup-confirm form, #erase-confirm form, #marker-pick .box, #web-box {
     background: #16161a; border: 1px solid rgba(255,255,255,.1);
     box-shadow: 0 24px 80px rgba(0,0,0,.55);
   }
@@ -1232,6 +1276,15 @@
       <button type="button" id="linux-prepare">Préparer son Linux</button>
       <button class="primary" type="button" id="linux-verify">Vérifier</button>
     </div>
+  </div>
+</div>
+<div id="web">
+  <div id="web-box" role="dialog" aria-modal="true" aria-labelledby="web-title">
+    <div class="web-head">
+      <h1 id="web-title">Web</h1>
+      <button type="button" id="web-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="web-body" id="web-body"></div>
   </div>
 </div>
 <div id="modal">
@@ -2177,6 +2230,7 @@ function bindSide() {
         {label: "Dépense et plafond", run: () => openSpend(bot.id)},
         {label: "Mémoire", run: () => openMemory(bot.id)},
         {label: "Dossier de l'agent", run: () => openLinux(bot.id)},
+        ...(isOwner() ? [{label: "Web", run: () => openWeb(bot.id)}] : []),
         ...(bot.fault ? [{label: "Voir la panne", run: () => openFault(bot.id)}] : []),
         ...(bot.can_restart ? [{label: "Relancer", run: () => restartBot(bot)}] : []),
         ...(isOwner() ? [{label: bot.paused ? "Reprendre" : "Mettre en pause", run: () => setPaused(bot, !bot.paused)}] : []),
@@ -4615,6 +4669,8 @@ enter().then(async (data) => {
   showEmpty("AlwaysBot", "Choisis un bot, ou commence une discussion.");
   paintNotifyControl();
   if (notifyState() === "on") setupNotifyWorker();
+  const webHash = (location.hash || "").match(/^#web=([A-Za-z0-9_-]{1,64})$/);
+  if (webHash && isOwner() && botBy(webHash[1])) openWeb(webHash[1]);
   const wanted = new URLSearchParams(location.search).get("open") || "";
   const split = wanted.indexOf(":");
   if (split > 0) {
@@ -5272,8 +5328,186 @@ document.getElementById("mem-add").onsubmit = memAdd;
 document.getElementById("memory-close").onclick = closeMemory;
 document.getElementById("mem-done").onclick = closeMemory;
 document.getElementById("memory").onclick = (event) => { if (event.target.id === "memory") closeMemory(); };
+// ---- Web : le bot navigue, l'humain voit et peut prendre la main. ----
+let webBot = "";
+let webState = null;
+let webError = "";
+let webBusy = false;
+let webPoll = 0;
+function webButtons(state) {
+  const human = state.control === "humain";
+  const stopped = !!state.stopped;
+  const buttons = [];
+  if (!human) buttons.push('<button type="button" class="primary" data-web="take">Prendre la main</button>');
+  if (!stopped) buttons.push('<button type="button" data-web="stop">Arrêter</button>');
+  if (human || stopped) buttons.push('<button type="button" class="primary" data-web="hand">Rendre la main au bot</button>');
+  if (state.url && !stopped) buttons.push('<button type="button" data-web="read">Relire</button>');
+  return buttons.join("");
+}
+function paintWeb(state) {
+  webState = state || {};
+  const body = document.getElementById("web-body");
+  if (!body) return;
+  const human = webState.control === "humain";
+  const stopped = !!webState.stopped;
+  const stateClass = "web-state" + (stopped ? " stopped" : human ? " human" : "");
+  let html = '<p class="' + stateClass + '" id="web-state">' + escapeHtml(webState.control_label || "Le bot a la main") + "</p>";
+  html += '<p class="web-limits">' + escapeHtml(webState.limits || "") + "</p>";
+  html += '<p id="web-error">' + escapeHtml(webError) + "</p>";
+  html += '<div class="web-actions">' + webButtons(webState) + "</div>";
+  if (human && !stopped) {
+    html += '<form class="web-form" id="web-open-form"><div class="web-line"><input id="web-open-url" type="url" inputmode="url" autocomplete="off" placeholder="https://…" aria-label="Adresse à ouvrir" value="' + escapeHtml(webState.url || "") + '"><button class="primary" type="submit">Ouvrir</button></div></form>';
+    html += '<form class="web-form" id="web-search-form"><div class="web-line"><input id="web-query" type="search" autocomplete="off" placeholder="Chercher sur le web" aria-label="Recherche web"><button type="submit">Chercher</button></div></form>';
+    html += '<form class="web-form" id="web-correct-form"><div class="web-line"><input id="web-correct-url" type="url" inputmode="url" autocomplete="off" placeholder="Corriger l’adresse" aria-label="Adresse corrigée">';
+    const fields = Array.isArray(webState.fields) ? webState.fields : [];
+    if (fields.length) {
+      html += '<select id="web-field" aria-label="Champ à corriger"><option value="">Champ à corriger</option>' + fields.map((field) => '<option value="' + escapeHtml(String(field.index)) + '">' + escapeHtml(field.label || field.name || ("Champ " + field.index)) + "</option>").join("") + "</select>";
+      html += '<input id="web-value" autocomplete="off" placeholder="Nouvelle valeur" aria-label="Valeur du champ">';
+    }
+    html += '<button class="primary" type="submit">Corriger</button></div></form>';
+  }
+  if (webState.url) html += '<p class="web-url">' + escapeHtml(webState.url) + "</p>";
+  if (webState.title) html += '<p class="web-title">' + escapeHtml(webState.title) + "</p>";
+  if (webState.readable) html += '<p class="web-page" id="web-page">' + escapeHtml(webState.readable) + "</p>";
+  else html += '<p class="web-empty">Aucune page pour l’instant. Prends la main pour en ouvrir une, ou laisse le bot naviguer.</p>';
+  const links = Array.isArray(webState.links) ? webState.links : [];
+  if (links.length) {
+    html += '<p class="web-kicker">Liens</p><div class="web-links">';
+    links.forEach((link) => {
+      const follow = human && !stopped ? '<button type="button" data-web="follow" data-link="' + escapeHtml(String(link.index)) + '">Suivre</button>' : "";
+      html += '<div class="web-link"><span>' + escapeHtml(link.text || link.url || "") + "</span>" + follow + "</div>";
+    });
+    html += "</div>";
+  }
+  const fields = Array.isArray(webState.fields) ? webState.fields : [];
+  if (fields.length) {
+    html += '<p class="web-kicker">Champs</p><div class="web-fields">';
+    fields.forEach((field) => {
+      const label = field.label || field.name || ("Champ " + field.index);
+      const shown = field.secret ? (field.value ? "" : "valeur masquée") : (field.value || "");
+      const control = human && !stopped ? '<input id="web-fill-' + escapeHtml(String(field.index)) + '" ' + (field.secret ? 'type="password" ' : 'type="text" ') + 'autocomplete="' + (field.secret ? "new-password" : "off") + '" aria-label="' + escapeHtml(label) + '" placeholder="' + escapeHtml(field.secret ? "Valeur masquée" : "Valeur") + '"><button type="button" data-web="fill" data-field="' + escapeHtml(String(field.index)) + '">Remplir</button>' : "";
+      html += '<div class="web-field"><span>' + escapeHtml(label) + (shown ? " · " + escapeHtml(shown) : "") + "</span>" + control + "</div>";
+    });
+    html += "</div>";
+  }
+  const steps = Array.isArray(webState.steps) ? webState.steps : [];
+  html += '<p class="web-kicker">Historique</p>';
+  if (!steps.length) html += '<p class="web-empty">Aucune étape pour l’instant.</p>';
+  else {
+    html += '<ol class="web-steps">';
+    steps.slice().reverse().forEach((step) => {
+      const who = step.by === "humain" ? "Toi" : "Bot";
+      html += '<li class="' + (step.ok === false ? "fail" : "") + '"><span class="when">' + escapeHtml(step.when || "") + " · " + who + '</span><span class="sum">' + escapeHtml(step.summary || step.action || "") + "</span>" + (step.url ? '<span class="addr">' + escapeHtml(step.url) + "</span>" : "") + "</li>";
+    });
+    html += "</ol>";
+  }
+  body.innerHTML = html;
+  body.querySelectorAll("[data-web]").forEach((button) => {
+    button.onclick = () => {
+      const extra = {};
+      if (button.dataset.link) extra.link = button.dataset.link;
+      if (button.dataset.field) {
+        extra.field = button.dataset.field;
+        const input = document.getElementById("web-fill-" + button.dataset.field);
+        extra.value = input ? input.value : "";
+        if (!extra.value) { webError = "Indique la valeur du champ."; paintWeb(webState); return; }
+      }
+      webAct(button.dataset.web, extra);
+    };
+  });
+  const openForm = document.getElementById("web-open-form");
+  if (openForm) openForm.onsubmit = (event) => {
+    event.preventDefault();
+    const url = document.getElementById("web-open-url").value.trim();
+    if (!url) { webError = "Indique une adresse."; paintWeb(webState); return; }
+    webAct("open", {url});
+  };
+  const searchForm = document.getElementById("web-search-form");
+  if (searchForm) searchForm.onsubmit = (event) => {
+    event.preventDefault();
+    const query = document.getElementById("web-query").value.trim();
+    if (!query) { webError = "Écris ce qu’il faut chercher."; paintWeb(webState); return; }
+    webAct("search", {query});
+  };
+  const correctForm = document.getElementById("web-correct-form");
+  if (correctForm) correctForm.onsubmit = (event) => {
+    event.preventDefault();
+    const url = document.getElementById("web-correct-url").value.trim();
+    const fieldBox = document.getElementById("web-field");
+    const field = fieldBox ? fieldBox.value : "";
+    const valueBox = document.getElementById("web-value");
+    const value = valueBox ? valueBox.value : "";
+    if (url) webAct("correct", {url});
+    else if (field) {
+      if (!value) { webError = "Indique la valeur du champ."; paintWeb(webState); return; }
+      webAct("correct", {field, value});
+    } else {
+      webError = "Indique une adresse ou un champ à corriger.";
+      paintWeb(webState);
+    }
+  };
+}
+async function webAct(action, extra) {
+  if (!webBot || webBusy) return;
+  webBusy = true;
+  webError = "";
+  try {
+    const data = await api("/v1/bots/web", Object.assign({id: webBot, action}, extra || {}));
+    if (webBot) {
+      webError = data.error || "";
+      paintWeb(data.control ? data : (webState || {}));
+    }
+  } catch (problem) {
+    if (problem.message !== "auth") { webError = "Ça n’a pas marché. Réessaie."; paintWeb(webState || {}); }
+  } finally {
+    webBusy = false;
+  }
+}
+function scheduleWebPoll() {
+  clearInterval(webPoll);
+  webPoll = setInterval(async () => {
+    if (!webBot || document.getElementById("web").className !== "on") { clearInterval(webPoll); return; }
+    if (webBusy || !webState || webState.control !== "bot" || webState.stopped) return;
+    try {
+      const data = await api("/v1/bots/web?id=" + encodeURIComponent(webBot));
+      if (!webBot || webBusy || data.error) return;
+      paintWeb(data);
+    } catch (problem) { /* la vue reste celle déjà affichée */ }
+  }, 2000);
+}
+async function openWeb(botId) {
+  const bot = botBy(botId);
+  if (!bot || !isOwner()) return;
+  webBot = bot.id;
+  webError = "";
+  webState = null;
+  document.getElementById("web-title").textContent = "Web · " + bot.name;
+  document.getElementById("web-body").innerHTML = '<p class="web-empty">Chargement…</p>';
+  document.getElementById("web").className = "on";
+  if (location.hash !== "#web=" + bot.id) history.replaceState(null, "", location.pathname + location.search + "#web=" + bot.id);
+  try {
+    const data = await api("/v1/bots/web?id=" + encodeURIComponent(bot.id));
+    if (webBot !== bot.id) return;
+    if (data.error && !data.control) { webError = data.error; paintWeb({control_label: "", limits: ""}); return; }
+    webError = data.error || "";
+    paintWeb(data);
+    scheduleWebPoll();
+  } catch (problem) {
+    if (problem.message !== "auth") { webError = "Impossible de lire la navigation. Réessaie."; paintWeb({control_label: "", limits: ""}); }
+  }
+}
+function closeWeb() {
+  document.getElementById("web").className = "";
+  webBot = "";
+  clearInterval(webPoll);
+  if ((location.hash || "").indexOf("#web=") === 0) history.replaceState(null, "", location.pathname + location.search);
+}
+document.getElementById("web-close").onclick = closeWeb;
+document.getElementById("web").onclick = (event) => { if (event.target.id === "web") closeWeb(); };
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && document.getElementById("memory").className === "on") closeMemory();
+  if (event.key !== "Escape") return;
+  if (document.getElementById("web").className === "on") closeWeb();
+  else if (document.getElementById("memory").className === "on") closeMemory();
 });
 </script>
 </body>

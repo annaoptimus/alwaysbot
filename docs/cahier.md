@@ -65,7 +65,7 @@ Discussions, bots, icônes, projets, épingler, monter, mémoire courte, clic dr
 - [x] Refonte du design et de l'ergonomie : dépasser Grok et Mausbot en finition visuelle, typographie, espacements, contrastes, animations discrètes, barre latérale, menus et saisie, tout en restant simple, sombre et irréprochable sur téléphone.
 - [x] Journal : invitations, dépenses, envois.
 - [x] Effacer les données d'une personne, en gardant la comptabilité le temps légal.
-- [ ] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
+- [x] Le bot navigue sur le web dans son environnement, et l'humain peut voir et intervenir.
 - [ ] Connecter un compte pour récupérer factures, commandes ou réservations.
 - [ ] Modèle de bot : on le copie avec ou sans ses données privées.
 - [ ] Maison : piloter des appareils, dans l'esprit de Home Assistant.

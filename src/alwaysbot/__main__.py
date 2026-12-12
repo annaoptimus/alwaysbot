@@ -776,6 +776,17 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 except ValueError as exc:
                     self._send(400, {"error": str(exc)})
                 return
+            if path == "/v1/bots/web":
+                # Le bot navigue dans son environnement. L'humain voit la page, l'adresse et les étapes.
+                bot_id = (parse_qs(query).get("id") or [""])[0]
+                if not studio.has_bot(bot_id):
+                    self._send(404, {"error": "Ce bot n'existe plus."})
+                    return
+                try:
+                    self._send(200, bot.web.view(bot_id), headers={"Cache-Control": "no-store"})
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)}, headers={"Cache-Control": "no-store"})
+                return
             if path == "/v1/bots/memory":
                 bot_id = (parse_qs(query).get("id") or [""])[0]
                 try:
@@ -1193,6 +1204,36 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             self._send(400, {"error": "Action inconnue."})
                     except ValueError as exc:
                         self._send(400, {"error": str(exc)})
+                    return
+                if path == "/v1/bots/web":
+                    bot_id = str(body.get("id") or "")
+                    if not studio.has_bot(bot_id):
+                        self._send(404, {"error": "Ce bot n'existe plus."})
+                        return
+                    action = str(body.get("action") or "status")
+                    try:
+                        if action == "status":
+                            view = bot.web.view(bot_id)
+                        else:
+                            view = bot.web.act(
+                                bot_id,
+                                action,
+                                "humain",
+                                url=str(body.get("url") or ""),
+                                query=str(body.get("query") or ""),
+                                link=str(body.get("link") or ""),
+                                field=str(body.get("field") or ""),
+                                value=str(body.get("value") or ""),
+                            )
+                    except ValueError as exc:
+                        try:
+                            view = bot.web.view(bot_id)
+                        except ValueError:
+                            view = {}
+                        view["error"] = str(exc)
+                        self._send(400, view, headers={"Cache-Control": "no-store"})
+                        return
+                    self._send(200, view, headers={"Cache-Control": "no-store"})
                     return
                 if path == "/v1/bots/hide":
                     try:

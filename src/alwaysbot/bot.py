@@ -11,6 +11,7 @@ from alwaysbot.coffre import Coffre
 from alwaysbot.config import load_config, route_targets
 from alwaysbot.memory import Memory
 from alwaysbot.provider import complete, model_label, start_meter, take_meter
+from alwaysbot.browse import Web, model_text
 from alwaysbot.linux_env import LinuxEnvs
 from alwaysbot.tools import MAX_STEPS, TOOL_SPECS, describe_step, execute
 from alwaysbot.tools import redact as hide_patterns
@@ -25,7 +26,14 @@ TOOL_GUIDE = """Tu peux coder dans ton propre dossier, comme un assistant de cod
 - run_command(command, timeout_s) : lancer une commande shell dans ton dossier (tests, scripts…). Le code de sortie est renvoyé.
 - remember(text) : retenir un fait.
 Pour coder : regarde d'abord les fichiers (list_dir, search_files, read_file), modifie avec edit_file plutôt que de réécrire tout le fichier, puis vérifie avec run_command (par exemple lancer les tests). Si un outil renvoie « error », corrige et réessaie. Ne sors jamais de ton dossier. Quand c'est fini, réponds brièvement : ce que tu as fait, les fichiers touchés, et le résultat des commandes.
-Utilise les outils quand il faut lire, modifier, lancer une commande, ou retenir un fait. Sinon réponds directement."""
+Tu peux naviguer sur le web dans ton environnement. L'humain voit la page, l'adresse et chaque étape, et peut prendre la main.
+- web_open(url) : ouvrir une page http ou https publique.
+- web_follow(link) : suivre un lien de la page (numéro, ou adresse affichée).
+- web_read() : relire la page ouverte.
+- web_search(query) : chercher sur le web.
+- web_fill(field, value) : remplir un champ (numéro ou nom) puis envoyer le formulaire.
+Les adresses internes sont refusées. Ne mets pas de secret dans une adresse. Si l'humain a pris la main ou a arrêté, attends.
+Utilise les outils quand il faut lire, modifier, lancer une commande, naviguer, ou retenir un fait. Sinon réponds directement."""
 
 MAX_TOOL_ROUNDS = 24
 OLD_TOOL_GUIDES_PREFIX = "Outils disponibles, uniquement dans ton dossier de travail"
@@ -75,6 +83,8 @@ class Bot:
         self._post = post
         # Un Linux séparé par agent : each studio bot runs its commands in its own Linux, on Ubuntu.
         self.linux = LinuxEnvs(self.home)
+        # Navigation web : the human sees the same session as the bot, in agents/<id>/web.
+        self.web = Web(self.home)
         self._agent = threading.local()
 
     def _seal(self, text: str) -> str:
@@ -274,7 +284,10 @@ class Bot:
                     args = {}
                 started = time.monotonic()
                 result = self._run_tool(name, args, agent_id)
-                steps.append(describe_step(name, self._seal_data(args), result, time.monotonic() - started))
+                shown = self._seal_data(args)
+                if name == "web_fill" and isinstance(shown, dict):
+                    shown = {key: value for key, value in shown.items() if key != "value"}
+                steps.append(describe_step(name, shown, result, time.monotonic() - started))
                 messages.append(
                     {
                         "role": "tool",
@@ -296,6 +309,8 @@ class Bot:
     def _run_tool(self, name: str, args: dict, agent_id: str) -> str:
         """Run one tool in the bot's own folder. A tool error is returned to the model, never raised."""
         try:
+            if str(name or "").startswith("web_"):
+                return self._seal(hide_patterns(self._web_tool(name, args if isinstance(args, dict) else {}, agent_id)))
             folder, separate = self.folder_of(agent_id)
             runner = None
             if separate:
@@ -314,6 +329,27 @@ class Bot:
             return self._seal(hide_patterns(result))
         except Exception as exc:  # the reply goes on, the model sees what went wrong
             return self._seal("error: " + (str(exc) or exc.__class__.__name__))
+
+    def _web_tool(self, name: str, args: dict, agent_id: str) -> str:
+        """web_* runs in this agent's session. The human can see it and take the hand."""
+        actions = {"web_open": "open", "web_follow": "follow", "web_read": "read", "web_search": "search", "web_fill": "fill"}
+        if name not in actions:
+            return "error: unknown tool " + name
+        agent = str(agent_id or "").strip() or "bot"
+        try:
+            view = self.web.act(
+                agent,
+                actions[name],
+                "bot",
+                url=str(args.get("url") or ""),
+                query=str(args.get("query") or ""),
+                link=str(args.get("link") or ""),
+                field=str(args.get("field") or ""),
+                value=str(args.get("value") or ""),
+            )
+        except ValueError as exc:
+            return "error: " + str(exc)
+        return model_text(view)
 
     def reply_local(self, text: str, brief: str = "", history: list[dict] | None = None, agent_id: str = "") -> "Reply":
         """Answer without the online model, from memory on this device."""

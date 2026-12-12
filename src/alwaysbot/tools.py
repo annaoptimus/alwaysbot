@@ -115,6 +115,65 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
+            "name": "web_open",
+            "description": "Open a public http or https page in the bot's web session. Internal addresses are refused.",
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_follow",
+            "description": "Follow a link on the current page (its number, or the address shown).",
+            "parameters": {
+                "type": "object",
+                "properties": {"link": {"type": "string"}},
+                "required": ["link"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_read",
+            "description": "Read the page that is already open.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the public web and open the results.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_fill",
+            "description": "Fill a field on the current page (its number or its name) and submit the form. Do not put a secret in the value.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string"},
+                    "value": {"type": "string"},
+                },
+                "required": ["field", "value"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "remember",
             "description": "Store a durable fact in the bot memory graph.",
             "parameters": {
@@ -404,6 +463,19 @@ def redact(text: str) -> str:
     return text
 
 
+def _web_target(value: str) -> str:
+    """An address shown beside a web step, without a token in the query."""
+    text = str(value or "").strip()
+    if text.isdigit():
+        return text
+    try:
+        from alwaysbot.browse import public_url
+        shown = public_url(text)
+    except Exception:
+        shown = ""
+    return _short(shown or redact(text), 200)
+
+
 def _short(text, limit: int = 160) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -474,6 +546,21 @@ def describe_step(name: str, args: dict, result: str, seconds: float = 0.0) -> d
     elif name == "remember":
         step["title"] = "Retenu"
         step["target"] = _short(args.get("text") or "", 160)
+    elif name == "web_open":
+        step["title"] = "Page ouverte"
+        step["target"] = _web_target(args.get("url") or "")
+    elif name == "web_follow":
+        step["title"] = "Lien suivi"
+        step["target"] = _web_target(args.get("link") or "")
+    elif name == "web_read":
+        step["title"] = "Page lue"
+        step["target"] = ""
+    elif name == "web_search":
+        step["title"] = "Recherche web"
+        step["target"] = _short(args.get("query") or "", 120)
+    elif name == "web_fill":
+        step["title"] = "Champ rempli"
+        step["target"] = _short(args.get("field") or "", 80)
     else:
         step["title"] = "Outil " + _short(name, 40)
         step["target"] = ""
