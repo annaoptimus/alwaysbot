@@ -90,6 +90,13 @@
   .actions .primary:hover { background: #fff; }
   .actions .primary:disabled { background: #555; color: #bbb; cursor: default; }
   .row { -webkit-touch-callout: none; }
+  .hidden-toggle { color: #9a9a9a; font-size: 14px; margin-top: 2px; }
+  .hidden-toggle:hover { color: #eee; }
+  .row.hidden-bot .avatar { opacity: .55; }
+  .row.hidden-bot .grow { color: #bdbdbd; }
+  .restore { border: 0; background: #222; color: #eee; border-radius: 999px; padding: 5px 12px; font-size: 13px; flex: none; }
+  .restore:hover { background: #303030; }
+  .restore:focus-visible { outline: 2px solid #777; }
   #toast { display: none; position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; background: #f3f3f3; color: #000; border-radius: 999px; padding: 9px 16px; font-size: 14px; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   #toast.on { display: block; }
   @media (max-width: 800px) {
@@ -176,6 +183,7 @@ let hitQuery = "";
 let view = {kind: "home", id: ""};
 let renaming = null;
 let toastTimer = 0;
+let showHidden = false;
 const log = document.getElementById("log");
 const drawer = document.getElementById("drawer");
 const shade = document.getElementById("shade");
@@ -192,6 +200,21 @@ function showLogin() {
 }
 function closeDrawer() { drawer.classList.remove("on"); shade.classList.remove("on"); }
 function botBy(id) { return studio.bots.find((bot) => bot.id === id); }
+function visibleBots() { return studio.bots.filter((bot) => !bot.hidden); }
+function isHiddenBot(botId) { const bot = botBy(botId); return !!(bot && bot.hidden); }
+async function setHidden(bot, hidden) {
+  try {
+    const result = await api("/v1/bots/hide", {id: bot.id, hidden});
+    if (result.error) { toast(result.error); return; }
+  } catch (problem) {
+    if (problem.message !== "auth") toast(hidden ? "Le bot n'a pas pu être caché." : "Le bot n'a pas pu être remis.");
+    return;
+  }
+  if (!hidden) showHidden = studio.bots.filter((item) => item.hidden && item.id !== bot.id).length > 0 && showHidden;
+  await load();
+  if (document.getElementById("find").value.trim()) await runSearch();
+  toast(hidden ? "« " + bot.name + " » est caché" : "« " + bot.name + " » est remis");
+}
 function letter(name) { return (name || "?").trim().slice(0, 1).toUpperCase(); }
 function avatar(name, paint, icon) {
   return '<span class="avatar" style="background:' + paint + '">' + (icon || letter(name)) + '</span>';
@@ -211,7 +234,7 @@ function showPop(event, actions) {
   const box = pop.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8)) + "px";
   pop.style.top = Math.max(8, Math.min(y, window.innerHeight - box.height - 8)) + "px";
-  pop.querySelectorAll("button").forEach((button) => { button.onclick = (click) => { click.stopPropagation(); hidePop(); actions[button.dataset.i].run(); }; });
+  pop.querySelectorAll("button").forEach((button) => { button.onclick = (click) => { click.stopPropagation(); hidePop(); longPressed = false; actions[button.dataset.i].run(); }; });
   const first = pop.querySelector("button");
   if (first && event.type !== "touchstart" && matchMedia("(hover: hover)").matches) first.focus({preventScroll: true});
 }
@@ -263,7 +286,7 @@ function bindMenu(row, open) {
   row.addEventListener("touchend", (event) => { cancel(); if (longPressed) event.preventDefault(); });
   row.addEventListener("touchcancel", cancel);
   row.addEventListener("click", (event) => {
-    if (longPressed) { event.preventDefault(); event.stopPropagation(); }
+    if (longPressed) { event.preventDefault(); event.stopPropagation(); longPressed = false; }
   }, true);
 }
 function currentName(kind, id) {
@@ -369,9 +392,10 @@ function paintSide() {
   const q = raw.toLowerCase();
   document.getElementById("find-clear").className = raw ? "on" : "";
   if (raw && found && foundFor === raw) { paintResults(raw); return; }
-  const bots = studio.bots.filter((bot) => bot.name.toLowerCase().includes(q));
+  const bots = visibleBots().filter((bot) => bot.name.toLowerCase().includes(q));
+  const hiddenBots = studio.bots.filter((bot) => bot.hidden);
   const projects = studio.projects.filter((project) => project.name.toLowerCase().includes(q));
-  const chats = studio.chats.filter((chat) => (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
+  const chats = studio.chats.filter((chat) => !isHiddenBot(chat.bot_id) && (chat.title || "").toLowerCase().includes(q)).slice(0, 12);
   const botRow = (bot) => {
     const unread = studio.chats.some((chat) => chat.bot_id === bot.id && chat.unread);
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) +
@@ -384,6 +408,8 @@ function paintSide() {
     '<button class="new" id="open-library" type="button">Bibliothèque</button>' +
     '<button class="new" id="open-connectors" type="button">Connecteurs</button>' +
     '<div class="section">Bots</div>' + bots.map(botRow).join("") +
+    (hiddenBots.length ? '<button class="new hidden-toggle" id="toggle-hidden" type="button" aria-expanded="' + (showHidden ? "true" : "false") + '">' + (showHidden ? "▾" : "▸") + ' Bots cachés · ' + hiddenBots.length + '</button>' : '') +
+    (hiddenBots.length && showHidden ? hiddenBots.map((bot) => '<div class="row hidden-bot" data-hidden-bot="' + bot.id + '">' + avatar(bot.name, bot.color, bot.icon) + '<span class="grow">' + escapeHtml(bot.name) + '</span><button class="restore" data-restore="' + bot.id + '" type="button" aria-label="Remettre ' + escapeHtml(bot.name) + '">Remettre</button></div>').join("") : '') +
     '<button class="new" id="new-bot" type="button">+ Nouveau bot</button>' +
     '<div class="section">Projets</div>' +
     projects.map((project) => '<button class="row" data-project="' + project.id + '"><span class="avatar" style="background:#2a2a2a">' + (project.icon || "▣") + '</span><span class="grow">' + (project.pinned ? "★ " : "") + escapeHtml(project.name) + '</span></button>').join("") +
@@ -395,9 +421,9 @@ function paintSide() {
   bindSide();
 }
 function paintResults(raw) {
-  const bots = found.filter((item) => item.kind === "bot");
+  const bots = found.filter((item) => item.kind === "bot" && !isHiddenBot(item.id));
   const projects = found.filter((item) => item.kind === "project");
-  const chats = found.filter((item) => item.kind === "chat");
+  const chats = found.filter((item) => item.kind === "chat" && !isHiddenBot(item.bot_id));
   const botRow = (bot) => {
     const full = botBy(bot.id) || bot;
     return '<div class="row" data-bot="' + bot.id + '">' + avatar(full.name, full.color || "#444", full.icon) +
@@ -430,6 +456,21 @@ function bindSide() {
   bind("#open-library", "onclick", () => () => showLibrary());
   bind("#open-connectors", "onclick", () => () => showConnectors());
   bind("#new-bot", "onclick", () => () => openCreate("bot"));
+  bind("#toggle-hidden", "onclick", () => () => { showHidden = !showHidden; paintSide(); });
+  document.querySelectorAll("[data-restore]").forEach((button) => {
+    button.onclick = async (event) => {
+      event.stopPropagation();
+      const bot = botBy(button.dataset.restore);
+      if (bot) await setHidden(bot, false);
+    };
+  });
+  document.querySelectorAll("[data-hidden-bot]").forEach((row) => {
+    bindMenu(row, (event) => {
+      const bot = botBy(row.dataset.hiddenBot);
+      if (!bot) return;
+      showPop(event, [{label: "Remettre", run: () => setHidden(bot, false)}]);
+    });
+  });
   bind("#new-project", "onclick", () => () => openCreate("project"));
   document.querySelectorAll("[data-bot]").forEach((row) => { row.onclick = (event) => { if (event.target.dataset.pin) return; openBot(row.dataset.bot); }; });
   document.querySelectorAll("[data-pin]").forEach((button) => {
@@ -450,7 +491,8 @@ function bindSide() {
         {label: bot.pinned ? "Retirer l'épingle" : "Épingler", run: async () => { await api("/v1/items/pin", {kind: "bot", id: bot.id, pinned: !bot.pinned}); await load(); }},
         {label: "Monter", run: async () => { await api("/v1/items/move", {kind: "bot", id: bot.id, direction: -1}); await load(); }},
         {label: "Mémoire", run: async () => { const text = prompt("À retenir", (bot.memory || []).join("\n")); if (text) { await api("/v1/memory", {bot_id: bot.id, text}); await load(); } }},
-        {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")}
+        {label: "Dossier de l'agent", run: () => alert("Dossier propre : " + bot.home + "\nLe Linux séparé arrive sur Ubuntu.")},
+        {label: "Cacher", run: () => setHidden(bot, true)}
       ]);
     });
   });
@@ -590,7 +632,7 @@ async function openBot(id) {
   await openChat(data.chat.id);
 }
 async function openNewChat() {
-  const bot = studio.bots[0];
+  const bot = visibleBots()[0] || studio.bots[0];
   if (!bot) return;
   const data = await api("/v1/chats", {bot_id: bot.id, project_id: ""});
   await load();
@@ -606,7 +648,7 @@ async function openProject(id) {
   log.innerHTML = '<div class="empty"><div><h1>' + (project ? project.name : "Projet") + '</h1><p class="muted">Les discussions de ce projet.</p><button class="primary" id="chat-in-project" type="button">Nouvelle discussion</button></div></div>' +
     chats.map((chat) => '<button class="row" data-chat="' + chat.id + '"><span class="grow">' + (chat.title || "Sans titre") + '</span></button>').join("");
   document.getElementById("chat-in-project").onclick = async () => {
-    const bot = studio.bots[0];
+    const bot = visibleBots()[0] || studio.bots[0];
     const data = await api("/v1/chats", {bot_id: bot.id, project_id: id});
     await load();
     await openChat(data.chat.id);

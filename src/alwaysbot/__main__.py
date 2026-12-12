@@ -220,6 +220,14 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                         return
                     self._send(200, {"item": item})
                     return
+                if path == "/v1/bots/hide":
+                    try:
+                        bot = studio.hide_bot(str(body.get("id") or ""), bool(body.get("hidden")))
+                    except LookupError as exc:
+                        self._send(404, {"error": str(exc)})
+                        return
+                    self._send(200, {"bot": bot})
+                    return
                 if path == "/v1/items/pin":
                     studio.pin(str(body.get("kind") or ""), str(body.get("id") or ""), bool(body.get("pinned")))
                     self._send(200, studio.view())

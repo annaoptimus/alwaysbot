@@ -72,6 +72,7 @@ class Studio:
             bot.setdefault("order", index)
             bot.setdefault("memory", [])
             bot.setdefault("home", "agents/" + bot["id"])
+            bot.setdefault("hidden", False)
         for index, project in enumerate(data["projects"]):
             project.setdefault("icon", "▣")
             project.setdefault("pinned", False)
@@ -156,6 +157,16 @@ class Studio:
                 encoding="utf-8",
             )
         return folder
+
+    def hide_bot(self, bot_id: str, hidden: bool) -> dict:
+        """Hide a bot from the list, or bring it back. Its folder, memory and discussions stay."""
+        data = self._read()
+        for bot in data["bots"]:
+            if bot["id"] == bot_id:
+                bot["hidden"] = bool(hidden)
+                self._write(data)
+                return bot
+        raise LookupError("Ce bot n'existe plus.")
 
     def pin(self, kind: str, item_id: str, pinned: bool) -> None:
         data = self._read()
@@ -263,9 +274,12 @@ class Studio:
             return []
         data = self._read()
         bots = {bot["id"]: bot for bot in data["bots"]}
+        hidden = {bot["id"] for bot in data["bots"] if bot.get("hidden")}
         projects = {project["id"]: project for project in data["projects"]}
         results: list[dict] = []
         for bot in sorted(data["bots"], key=lambda bot: (not bot.get("pinned"), bot.get("order", 0))):
+            if bot.get("hidden"):
+                continue
             if needle in _fold(bot["name"])[0] or needle in _fold(bot.get("role", ""))[0]:
                 results.append({"kind": "bot", "id": bot["id"], "name": bot["name"], "role": bot.get("role", "")})
         for project in sorted(data["projects"], key=lambda project: (not project.get("pinned"), project.get("order", 0))):
@@ -273,6 +287,8 @@ class Studio:
                 results.append({"kind": "project", "id": project["id"], "name": project["name"]})
         chats: list[dict] = []
         for chat in sorted(data["chats"], key=lambda chat: chat["updated_at"], reverse=True):
+            if chat.get("bot_id") in hidden:
+                continue
             title = chat.get("title") or ""
             hit: dict | None = None
             count = 0
