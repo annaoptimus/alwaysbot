@@ -58,8 +58,27 @@ class Gate:
         self.sessions[token] = key
         return token, ""
 
+    def accept(self, email: str) -> tuple[str | None, str]:
+        user = self.find(email)
+        if not user:
+            return None, "Ce compte n'est pas encore autorisé."
+        token = secrets.token_urlsafe(32)
+        self.sessions[token] = user["email"].lower()
+        return token, ""
+
     def email_for(self, token: str) -> str | None:
         return self.sessions.get(token)
 
     def logout(self, token: str) -> None:
         self.sessions.pop(token, None)
+
+
+def verified_google_email(payload: dict, client_id: str) -> tuple[str | None, str]:
+    if not client_id or payload.get("aud") != client_id:
+        return None, "Ce jeton ne vient pas de cette application."
+    if str(payload.get("email_verified")).lower() not in {"true", "1"}:
+        return None, "L'adresse Google n'est pas vérifiée."
+    email = str(payload.get("email") or "").strip().lower()
+    if not email:
+        return None, "Google n'a pas donné d'adresse."
+    return email, ""

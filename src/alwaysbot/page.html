@@ -56,12 +56,9 @@
 <section id="login">
   <form id="login-form">
     <h1>AlwaysBot</h1>
-    <p class="muted">Connecte-toi. Pour l'instant, seul le compte de développement est ouvert.</p>
-    <input id="email" type="email" autocomplete="username" placeholder="Email" value="annaoptimusgg@gmail.com">
-    <input id="password" type="password" autocomplete="current-password" placeholder="Mot de passe">
-    <p class="muted">La première fois, ce mot de passe est enregistré sur cet ordinateur.</p>
+    <p class="muted">Continue avec le compte Google autorisé. Pour l'instant, une seule adresse peut entrer.</p>
+    <div id="google"></div>
     <p id="error"></p>
-    <button class="primary" type="submit">Continuer</button>
   </form>
 </section>
 <div id="shade"></div>
@@ -147,15 +144,29 @@ async function refresh() {
     };
   });
 }
-document.getElementById("login-form").onsubmit = async (event) => {
-  event.preventDefault();
-  const data = await api("/v1/login", {
-    email: document.getElementById("email").value,
-    password: document.getElementById("password").value
-  });
-  document.getElementById("error").textContent = data.error || "";
-  if (data.email) showApp(data.email);
-};
+document.getElementById("login-form").onsubmit = (event) => event.preventDefault();
+fetch("/v1/auth/config").then((res) => res.json()).then((cfg) => {
+  if (!cfg.client_id) {
+    document.getElementById("error").textContent = "La connexion Google n'est pas encore branchée. Il manque GOOGLE_CLIENT_ID dans le fichier .env.";
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.onload = () => {
+    google.accounts.id.initialize({
+      client_id: cfg.client_id,
+      callback: async (response) => {
+        const data = await api("/v1/login/google", {credential: response.credential});
+        document.getElementById("error").textContent = data.error || "";
+        if (data.email) showApp(data.email);
+      }
+    });
+    google.accounts.id.renderButton(document.getElementById("google"), {
+      theme: "filled_black", size: "large", text: "continue_with", shape: "pill", width: 320
+    });
+  };
+  document.head.appendChild(script);
+});
 document.getElementById("new").onclick = () => {
   thread = "d" + Date.now();
   localStorage.setItem("ab-thread", thread);

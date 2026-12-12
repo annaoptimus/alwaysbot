@@ -6,10 +6,12 @@ import argparse
 import json
 import os
 import time
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from alwaysbot.auth import Gate
+from alwaysbot.auth import Gate, verified_google_email
 from alwaysbot.bot import Bot
 from alwaysbot.config import load_env_file
 from alwaysbot.inbox import Inbox
@@ -18,6 +20,12 @@ from alwaysbot.projects import Board
 from alwaysbot.provider import ProviderError
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")
+
+def _google_payload(credential: str) -> dict:
+    url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(credential)
+    with urllib.request.urlopen(url, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
 
 def _bot(args) -> Bot:
     return Bot(Path(args.config), Path(args.home))
@@ -78,6 +86,9 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if path == "/health":
                 self._send(200, {"ok": True, "bot": bot.name})
                 return
+            if path == "/v1/auth/config":
+                self._send(200, {"client_id": os.environ.get("GOOGLE_CLIENT_ID", "")})
+                return
             if path == "/v1/me":
                 email = gate.email_for(self._token())
                 if not email:
@@ -104,6 +115,23 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 body = self._body()
             except json.JSONDecodeError:
                 self._send(400, {"error": "invalid JSON"})
+                return
+            if path == "/v1/login/google":
+                client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
+                try:
+                    payload = _google_payload(str(body.get("credential") or ""))
+                except Exception:
+                    self._send(401, {"error": "Google n'a pas confirmé cette connexion."})
+                    return
+                email, error = verified_google_email(payload, client_id)
+                if not email:
+                    self._send(401, {"error": error})
+                    return
+                token, error = gate.accept(email)
+                if not token:
+                    self._send(401, {"error": error})
+                    return
+                self._send(200, {"email": gate.email_for(token)}, headers={"Set-Cookie": "alwaysbot=" + token + "; HttpOnly; SameSite=Lax; Path=/"})
                 return
             if path == "/v1/login":
                 token, error = gate.login(str(body.get("email") or ""), str(body.get("password") or ""))
