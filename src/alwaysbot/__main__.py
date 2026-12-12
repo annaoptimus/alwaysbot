@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import time
+from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from alwaysbot.inbox import Inbox
 from alwaysbot.offline import Offline
 from alwaysbot.projects import Board
 from alwaysbot.provider import ProviderError
+from alwaysbot.studio import Studio
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")
 
@@ -30,6 +32,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
     offline = Offline(bot.home / "offline.json")
     users = Path(__file__).resolve().parents[2] / "configs" / "users.json"
     gate = Gate(users, bot.home / "auth.json")
+    studio = Studio(bot.home / "studio.json")
 
     def improve_pending() -> None:
         for item in offline.take_to_improve():
@@ -72,7 +75,7 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             return False
 
         def do_GET(self):  # noqa: N802
-            path = self.path.split("?", 1)[0]
+            path, _, query = self.path.partition("?")
             if path == "/":
                 self._send(200, PAGE, "text/html; charset=utf-8")
                 return
@@ -100,6 +103,16 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                 self._send(200, {"email": email}, headers=headers)
                 return
             if not self._guard():
+                return
+            if path == "/v1/studio":
+                self._send(200, studio.view())
+                return
+            if path == "/v1/chats":
+                chat_id = ""
+                for part in query.split("&"):
+                    if part.startswith("id="):
+                        chat_id = unquote(part[3:])
+                self._send(200, {"chat": studio.chat(chat_id)})
                 return
             if path == "/v1/inbox":
                 self._send(200, {"items": inbox.visible()})
@@ -133,6 +146,23 @@ def _serve(bot: Bot, host: str, port: int) -> None:
             if not self._guard():
                 return
             try:
+                if path == "/v1/bots":
+                    self._send(200, {"bot": studio.add_bot(str(body.get("name") or ""), str(body.get("role") or ""), str(body.get("color") or ""))})
+                    return
+                if path == "/v1/bots/pin":
+                    studio.pin_bot(str(body.get("id") or ""), bool(body.get("pinned")))
+                    self._send(200, studio.view())
+                    return
+                if path == "/v1/projects":
+                    self._send(200, {"project": studio.add_project(str(body.get("name") or ""))})
+                    return
+                if path == "/v1/chats":
+                    self._send(200, {"chat": studio.open_chat(str(body.get("bot_id") or ""), str(body.get("project_id") or ""))})
+                    return
+                if path == "/v1/chats/read":
+                    studio.mark_read(str(body.get("id") or ""))
+                    self._send(200, {"ok": True})
+                    return
                 if path == "/v1/chat":
                     text = str(body.get("message") or "").strip()
                     if not text:
@@ -151,11 +181,19 @@ def _serve(bot: Bot, host: str, port: int) -> None:
                             return
                         local_reply = bot.reply_local(text)
                         offline.enqueue(text, thread, local_reply)
+                        chat_id = str(body.get("chat_id") or "")
+                        if chat_id:
+                            studio.add_message(chat_id, "user", text)
+                            studio.add_message(chat_id, "assistant", local_reply)
                         self._send(200, {"status": mode, "reply": local_reply})
                         return
                     reply = bot.chat(text)
                     inbox.touch(thread, text[:80], int(time.time()))
                     improve_pending()
+                    chat_id = str(body.get("chat_id") or "")
+                    if chat_id:
+                        studio.add_message(chat_id, "user", text)
+                        studio.add_message(chat_id, "assistant", reply)
                     self._send(200, {"reply": reply, "offline": offline.state()})
                     return
                 if path == "/v1/offline/mode":
